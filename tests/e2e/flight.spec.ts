@@ -172,6 +172,24 @@ test('pointer-locked mouse: the aim moves instantly, the nose follows', async ({
   await expect(page.locator('#keys')).toContainText('LOCK');
 });
 
+// The very first mousemove has no previous position, so its movement can't be
+// trusted: Linux Chromium (CI) reports the jump from (0,0) — here 400 px right,
+// 300 px down — which would pin the aim at its 1 rad limit. Synthetic events,
+// so the bogus delta is the same on every OS.
+test('pointer-locked mouse: the first mouse event moves nothing, the next ones do', async ({ page }) => {
+  await open(page, '&mouse=delta');
+  const move = (x: number, y: number, dx: number, dy: number) => page.evaluate(
+    ([x, y, dx, dy]) => window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, movementX: dx, movementY: dy })),
+    [x, y, dx, dy]);
+  await move(400, 300, 400, 300); // first event: bogus jump from the origin
+  const first = await page.evaluate(() => window.__game.state());
+  expect(first.aimHeading).toBe(0);
+  expect(first.aimPitch).toBe(0);
+  await move(500, 300, 100, 0); // a real 100 px move right, default sensitivity ×1.5
+  const next = await page.evaluate(() => window.__game.state());
+  expect(next.aimHeading).toBeCloseTo(-0.375, 2);
+});
+
 test('joystick mouse (no pointer lock): cursor right of centre keeps turning right', async ({ page }) => {
   await open(page, '&mouse=stick');
   await hold(page, ['ArrowUp'], 600); // above every rooftop (max 60 m): this tests steering, not the city layout

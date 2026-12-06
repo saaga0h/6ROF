@@ -80,12 +80,17 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => held.delete(e.code));
 window.addEventListener('blur', () => { held.clear(); pause(); });
 
+// The first mousemove has no previous position, so its movement is untrusted:
+// Linux Chromium reports the whole jump from (0,0), which would pin the aim.
+let firstMouseMove = true;
 window.addEventListener('mousemove', (e) => {
+  const [dx, dy] = firstMouseMove ? [0, 0] : [e.movementX, e.movementY];
+  firstMouseMove = false;
   if (!running) return;
-  if (e.movementX || e.movementY) lastMouseMove = performance.now();
+  if (dx || dy) lastMouseMove = performance.now();
   if (mouseMode() === 'delta') {
     // Move the aim right away, at the mouse's own rate; the nose follows in tick().
-    sleigh = aim(sleigh, e.movementX * sensitivity, e.movementY * sensitivity);
+    sleigh = aim(sleigh, dx * sensitivity, dy * sensitivity);
   } else {
     const r = screen.getBoundingClientRect();
     stickX = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
