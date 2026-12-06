@@ -1,7 +1,7 @@
 # Instructions for AI-agents
 
 ## Overview
-Sleigh Descent: a retro 3D sleigh flight game, low over an endless night city.
+Six Reindeer of Freedom: a retro 3D sleigh flight game, low over an endless night city.
 
 Tech stack: TypeScript + Vite, three.js (WebGL on a `<canvas>`), HTML + CSS for the HUD.
 Tests: Vitest (unit, Node) and Playwright (e2e, real browser).

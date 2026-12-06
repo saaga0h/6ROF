@@ -1,4 +1,6 @@
-# Sleigh Descent
+# Six Reindeer of Freedom
+
+**Play:** https://saaga0h.github.io/6ROF/
 
 Retro 3D sleigh flight, low over an endless night city. Advent calendar days 1–2:
 bootstrap + flight controls + tests you don't have to play.
