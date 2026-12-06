@@ -13,6 +13,12 @@
 ## Gameplay
 - **Scoring:** accuracy and time per delivery. Ranks from Junior Santa up to
   Principal Santa; above that the hidden level (see the win message above).
+- **Fixed map with named districts + minigames:** instead of a random city,
+  one fixed map whose districts have Santa/Christmas-themed names. Each
+  district hosts a minigame on a timer: first find the place (the gift/cat
+  radar or sonar below could guide you), then do its tasks before time runs
+  out. Score comes from how well you do each minigame and how many you
+  complete — feeds into the scoring and ranks above.
 - **Gift radar:** HUD showing where to deliver (bearing, distance, above/below).
 - **Cat radar:** a cat in the cockpit whose ears point toward the delivery
   target. At the start, a hint teaches players to watch the cat (fade the hint
