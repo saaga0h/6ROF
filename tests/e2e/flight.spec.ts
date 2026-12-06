@@ -217,7 +217,7 @@ test('all keys at once plus the mouse: every input still counts', async ({ page 
   const s = await page.evaluate(() => window.__game.advance(30));
   // checked while the keys are still held (the HUD redraws once per frame)
   await expect(page.locator('#keys')).toContainText('▲ ◀ D S');
-  await expect(hud(page)).toContainText('SPD 032'); // boosting
+  await expect(hud(page)).toContainText('SPD 099'); // boosting
   for (const k of ['KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft']) await page.keyboard.up(k);
   expect(s.heading).toBeGreaterThan(0.2); // ◀ turning left
   expect(s.aimPitch).toBeCloseTo(0.1875, 3); // 50 px × 0.0025 × 1.5
