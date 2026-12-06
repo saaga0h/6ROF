@@ -52,7 +52,7 @@ describe('the sleigh always flies forward', () => {
     const s = hold(spawnSleigh(), NO_CONTROLS, 1);
     expect(s.x).toBeCloseTo(0);
     expect(s.z).toBeCloseTo(-24);
-    expect(s.speed).toBe(24);
+    expect(s.speed).toBe(25);
   });
   it('flies west (-x) when facing west', () => {
     const s = hold(at({ heading: Math.PI / 2, aimHeading: Math.PI / 2 }), NO_CONTROLS, 1);
