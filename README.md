@@ -1,0 +1,75 @@
+# Sleigh Descent
+
+Retro 3D sleigh flight, low over an endless night city. Advent calendar days 1–2:
+bootstrap + flight controls + tests you don't have to play.
+
+```sh
+npm install
+npx playwright install chromium   # once, for e2e
+npm run dev                       # play: http://localhost:5173  (?seed=42 for another city)
+npm run test:all                  # typecheck + unit + e2e
+```
+
+**Controls:** mouse aims the nose (Descent-style, pointer lock) · A D slide sideways · S or Shift boost ·
+↑ ↓ lift · ← → turn · wheel = mouse sensitivity · Esc pause. The sleigh always flies forward.
+If the browser refuses pointer lock, the mouse works as a joystick: cursor offset from the centre sets the turn rate.
+The top-right HUD shows the keys the browser actually received (useful for spotting keyboard ghosting).
+
+**Flight physics** (all numbers in `src/sim/config.ts`):
+- Speed: thrust vs. air drag. Cruise 24 m/s; boost accelerates toward 48 m/s (hard cap) in ~2 s.
+  No brakes — let go and drag takes ~4.4 s to bring you back near cruise.
+- Turning: the mouse/arrow keys move the gold aim ring; the nose follows with inertia.
+  Turn rate ≤ sideways force ÷ speed, so the faster you go, the wider you turn.
+  The aim can lead the nose by 1 rad at most, so no instant 720s.
+- Side thrusters toward the inside of a turn tighten it (mouse left + A); outward resists it (mouse left + D).
+- Lift and side thrusters build up and fade over ~0.5 s.
+- Collisions: hit a wall, roof or the street at more than 35° and you crash; shallower and you bounce off,
+  losing speed (the steeper, the more). A bounce is a push away from the surface that fades over ~0.3 s
+  while the nose turns to the reflected direction at its normal turn rate — nothing jumps.
+- The chase camera's direction eases after the nose (0.12 s lag), so hard turns and bounces stay smooth.
+
+**Night sky & weather** (Day 3):
+- Stars are fixed in the world, infinitely far away: they sweep across the screen when you turn or pitch, never when you fly straight.
+- Ground mist: thick on the streets (half hidden at 60 m), thinning upward, gone at 40 m — fly low and you can't see far. The sky above stays clean.
+- Gentle snowfall of pixel-art ✱ flakes hanging in the world around you. `?snow=0` turns it off (tests).
+
+**City** (Day 4):
+- Districts of 4×4 blocks: **downtown** (offices 35–60 m, apartments 15–35 m), **residential** (houses 8–14 m, apartments, small lots and gardens) and **old town** (below). They form neighbourhoods; you start downtown.
+- Chimneys: one per house, a row of 2–4 per apartment block, none on offices. They're solid — clip one and you bounce or crash.
+
+**Old towns** (Day 4, round 3): about 40% of the city. Inside an old-town superblock there are no grid streets, just a tangle of narrow (10 m) unplanned alleys; the straight avenues on its edges stay. Townhouses of 2–4 storeys (mostly 2) line the alleys, each turned to face its alley, under 30° pointed roofs with one chimney each. Roofs are solid: skim one too low and you bounce off the slope. Downtown and the residential grid keep their flat roofs. If a recovery spot is blocked you're put back above the nearest avenue crossing (every 224 m).
+
+**Hills** (Day 4, round 2): San Francisco-style hills nearly everywhere (up to 75 m, grades up to ~45%, never cliffs), flat downtown around the start. Buildings stand on the slopes. The ceiling is 80 m above the ground and the HUD altitude is height above the ground. Meeting the ground at under 8° just follows it; steeper bounces (straight up, never sideways) or, over 35°, crashes. Mist stays at a fixed height, so it fills the valleys.
+
+**Working with AI agents:** see `AGENTS.md` — TDD with user checkpoints, and how to write tests that can fail. Crash stun grows with impact speed: 1.75 s at cruise, 3 s at full boost.
+  You recover on the spot at 12 m/s, facing your aim (mirrored off the wall if it points into it).
+  On the street only a nose-down dive counts; the ↓ thruster just skims.
+
+## Layout
+
+| | |
+|---|---|
+| `src/sim/` | The game rules. Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next state. |
+| `src/sim/config.ts` | Every rule number in one place (speeds, ceiling, city grid). |
+| `src/render/view.ts` | three.js view. Reads sim state, never changes it. |
+| `src/main.ts` | Wiring: keyboard → controls, fixed 60 Hz clock → `step`, state → view + HUD. |
+
+## Tests
+
+- **Unit (`tests/unit`, Vitest):** the flight rules, crashes, respawn and city
+  generation, run in Node. Expected values are literal numbers from the rules,
+  not recomputed with the code's own formulas.
+- **E2E (`tests/e2e`, Playwright):** the real page in a real browser with real
+  key presses. `?test` freezes the game clock and `window.__game.advance(n)` runs
+  exactly `n` frames, so tests are exact and have no sleeps. Includes a
+  "does it actually draw something" check and a determinism (replay) check.
+
+Proving the tests can fail: break a rule on purpose (swap climb/dive, remove the
+ceiling, disable collision…), and at least one test must go red.
+
+Gotchas we hit:
+- A test that only checks the *end* state can miss a crash followed by a respawn.
+- A reused dev/preview server can make e2e tests check an old build and still
+  pass. `reuseExistingServer` is off for that reason.
+
+Set `CHROME_PATH=/path/to/chrome` to use an installed Chrome instead of Playwright's.

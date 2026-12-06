@@ -1,0 +1,82 @@
+// Game rules in one place. Units: metres, seconds, radians.
+// World axes: x = east, y = up, z = south. Heading 0 flies north (-z);
+// positive heading turns left (counter-clockwise seen from above).
+
+// Forward speed: thrust vs. air drag, dv/dt = AIR_DRAG·(target² − v²).
+// Target is CRUISE_SPEED, or MAX_SPEED while boosting. No brakes.
+export const CRUISE_SPEED = 24;
+export const MAX_SPEED = 48; // S / Shift boost, also a hard cap
+export const AIR_DRAG = 0.01; // per metre
+export const FORWARD_SPEED = CRUISE_SPEED; // the sleigh always flies forward
+
+// Thrusters approach their top speed with a time constant (they build up and fade).
+export const CLIMB_RATE = 12; // ↑ ↓ lift
+export const STRAFE_SPEED = 16; // A / D slide
+export const THRUSTER_TIME = 0.5;
+
+// Turning: keys and mouse move an aim; the nose turns toward it with inertia.
+export const TURN_RATE = Math.PI / 2; // ← → swing the aim at 90° per second
+export const MOUSE_SENSITIVITY = 0.0025; // radians of aim per pixel of mouse movement
+export const AIM_LEAD = 1; // the aim can be at most this far (rad) from the nose: no 720s
+export const TURN_ACCEL = 5; // rad/s², how fast turn speed builds up
+export const TURN_GAIN = 5; // per second, how eagerly the nose chases the aim
+export const MAX_TURN_RATE = 2; // rad/s
+export const LATERAL_ACCEL = 40; // m/s²: turn rate ≤ this ÷ speed, so fast = wide turns
+export const SLIDE_TURN_ASSIST = 24; // m/s²: side thrusters add (inward) or remove (outward) turning force
+export const MAX_PITCH = 0.7; // nose up/down limit (~40°)
+export const MAX_PITCH_RATE = 1.2; // rad/s
+// Joystick-style mouse (when the pointer can't be locked): cursor offset swings the aim.
+export const STICK_DEADZONE = 0.1;
+export const STICK_YAW_RATE = 2.4;
+export const STICK_PITCH_RATE = 1.6;
+
+export const SLEIGH_RADIUS = 1.5; // collision sphere
+export const FLOOR = SLEIGH_RADIUS; // lowest altitude: skimming the street
+export const CEILING = 80; // "flying low": the top of the play area
+
+export const SPAWN_ALTITUDE = 30;
+
+// Collisions: steeper than CRASH_ANGLE (between flight path and surface) crashes,
+// shallower bounces. Stun grows with impact speed. Recovery happens on the spot.
+export const CRASH_ANGLE = (35 * Math.PI) / 180;
+export const BOUNCE = 0.4; // springiness of a bounce (0 = slide along, 1 = mirror)
+export const KNOCK_TIME = 0.3; // the push away from a surface fades with this time constant
+export const SCRAPE_LOSS = 0.5; // speed × (1 − SCRAPE_LOSS·sin(hit angle))
+export const STUN_BASE = 0.5; // seconds
+export const STUN_AT_MAX_SPEED = 2.5; // extra seconds when hitting at MAX_SPEED
+export const RECOVER_SPEED = 12;
+// Meeting the ground (flat street or a hillside) at under this angle just follows it:
+// no bounce, no speed lost. Steeper: the usual bounce / crash rules.
+export const GROUND_FOLLOW = (8 * Math.PI) / 180;
+
+// City grid: each cell is one block plus half a street on every side.
+// Street centre lines run along x = k·CELL and z = k·CELL.
+export const STREET_WIDTH = 16;
+export const BLOCK_SIZE = 40;
+export const CELL = BLOCK_SIZE + STREET_WIDTH; // 56
+export const MIN_BUILDING_HEIGHT = 8;
+export const MAX_BUILDING_HEIGHT = 60;
+
+// Districts: superblocks of SUPERBLOCK × SUPERBLOCK blocks are downtown
+// (offices, apartments) or residential (houses, apartments on smaller lots).
+export const SUPERBLOCK = 4;
+export const DISTRICT_SCALE = 3; // neighbourhood size, in superblocks
+// District noise cut points (measured): ~35% downtown, ~25% residential grid, ~40% old town.
+export const DOWNTOWN_BELOW = 0.3935;
+export const RESIDENTIAL_BELOW = 0.554;
+// Old towns: narrow alleys, townhouses of 2–4 storeys under pointed roofs.
+export const ALLEY_WIDTH = 10;
+export const STOREY_HEIGHT = 4;
+export const ROOF_PITCH = Math.PI / 6; // 30°
+export const TOWNHOUSE_WIDTH = [6, 9] as const;
+export const TOWNHOUSE_LENGTH = [8, 14] as const;
+export const HOUSE_HEIGHT = [8, 14] as const;
+export const APARTMENT_HEIGHT = [15, 35] as const;
+export const OFFICE_HEIGHT = [35, 60] as const;
+export const CHIMNEY_SIZE = 1.2; // square
+export const CHIMNEY_MARGIN = 1; // from the roof edge
+export const HOUSE_CHIMNEY_HEIGHT = 2.5;
+export const APARTMENT_CHIMNEY_HEIGHT = 3;
+
+export const SIM_HZ = 60; // fixed simulation rate
+export const MAX_SUBSTEP = 1 / SIM_HZ; // longer steps are split, so nothing tunnels through walls

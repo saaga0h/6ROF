@@ -1,0 +1,55 @@
+# Instructions for AI-agents
+
+## Overview
+Sleigh Descent: a retro 3D sleigh flight game, low over an endless night city.
+
+Tech stack: TypeScript + Vite, three.js (WebGL on a `<canvas>`), HTML + CSS for the HUD.
+Tests: Vitest (unit, Node) and Playwright (e2e, real browser).
+
+This project is a series of planned tasks. So don't try to invent next steps.
+
+## Project layout
+- `src/sim/` — the game rules. Pure TypeScript: no DOM, no three.js. `step(state, controls, seconds, city)` returns the next state.
+- `src/sim/config.ts` — every rule number (speeds, physics constants, city grid). Change tuning here.
+- `src/render/` — three.js view. Reads sim state, never changes it. Render-only math that needs testing lives in small pure functions (e.g. `camera.ts`).
+- `src/main.ts` — wiring: keyboard + mouse → controls, fixed 60 Hz clock → `step`, state → view + HUD.
+- `tests/unit/` — rules and pure render math. `tests/e2e/` — the real page.
+
+## Commands
+- `npm run dev` — play at http://localhost:5173 (`?seed=42` for another city)
+- `npm test` — unit tests
+- `npm run test:e2e` — e2e (`npx playwright install chromium` once, or set `CHROME_PATH`)
+- `npm run test:all` — typecheck + unit + e2e
+
+## Development workflow
+
+We are using TDD for development. Development workflow is:
+
+1) Create tests according to specification. If spec isn't clear, ask clarifying questions from the user.
+2) Ask user to verify test cases and that they are failing
+3) After user has verified correct tests and their failure, implement the changes. At this point don't change tests
+4) Ask user to verify that tests are now green.
+
+### Writing tests that can fail
+- Expected values come from the spec or are worked out independently (on paper, closed-form physics, geometry). Never recompute them with the code's own formula.
+- Check every frame when it matters, not just the end state: a crash followed by a recovery looks fine at the end.
+- "Nothing happens" tests pass on a missing feature. Pair them with tests that something does happen.
+- Prove tests can fail: break the rule on purpose (flip a sign, remove a limit) and see at least one test go red.
+- E2E: open the page with `?test` (frozen clock), drive real keyboard/mouse, step exactly with `window.__game.advance(frames)`, read `window.__game.state()`. No sleeps.
+- E2E always builds and serves fresh (`reuseExistingServer: false`): a leftover server once made tests check stale code.
+
+## Reporting
+
+After each feature is done, give user a report of what has been done in different stages.
+
+Report is in following format
+```
+# Planning
+notes about how things were planned and what needed clarifying from the user
+
+# Implementation
+notes about how everything was implemented
+
+# Testing
+notes how test cases were planned
+```
