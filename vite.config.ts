@@ -8,5 +8,8 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
+    // The old-town alley check takes ~2 s locally but ~7 s on a CI runner;
+    // the 5 s default made it flaky there. The limit is only a hang guard.
+    testTimeout: 20_000,
   },
 });
