@@ -80,7 +80,8 @@ updateMarker();
 
 // ---- start / pause ----
 // Inside a frame the page only gets keyboard events once it has focus, and
-// pointer lock needs a click. Esc, or losing the pointer lock, pauses.
+// pointer lock needs a click. Esc, losing the pointer lock or focus, or the
+// page being hidden (another tab, minimised) pauses.
 let running = testMode;
 
 function start() {
@@ -119,6 +120,9 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => held.delete(e.code));
 window.addEventListener('blur', () => { held.clear(); pause(); });
+// Page Visibility API: the signal for "hidden" (blur only means "unfocused",
+// and isn't reliable on phones). Coming back stays paused.
+document.addEventListener('visibilitychange', () => { if (document.hidden) { held.clear(); pause(); } });
 
 // The first mousemove has no previous position, so its movement is untrusted:
 // Linux Chromium reports the whole jump from (0,0), which would pin the aim.

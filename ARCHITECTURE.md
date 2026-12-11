@@ -297,7 +297,7 @@ npm run test:all                           # typecheck + unit + e2e — what CI 
 ```
 
 **Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 349
-unit tests in 21 files, ~3 s; 47 e2e tests in 8 files, ~8 s locally; all green):
+unit tests in 21 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -318,6 +318,7 @@ unit tests in 21 files, ~3 s; 47 e2e tests in 8 files, ~8 s locally; all green):
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
 | `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
+| `tests/e2e/pause.spec.ts` | 3 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 
 When you change a movement rule: work out the new expected numbers on paper
@@ -335,6 +336,5 @@ Grep for every value the changed constant feeds:
 
 **Not covered by tests yet** (known gaps on the input path):
 - `blend()` in `src/main.ts` (smoothing between ticks): `?test` always draws at `t = 1`, so it never runs in tests.
-- Pausing: Esc and losing focus (`blur`) clearing `held` and pausing.
 - `blendPresents()` in `src/main.ts`, for the same reason as `blend()`.
 - How presents and the marker look (parachute, trail, glow, cross), and how smoke and snow drift: checked by eye from screenshots, not by tests.

@@ -34,6 +34,10 @@
   city slowly fills with light.
 - **Cockpit live view:** a corner portrait of Santa's face (or the cat) reacting
   to speed and turns — ears flatten at speed, squash in hard turns.
+- **Phone controls:** tilt to fly. The gyroscope/accelerometer (`DeviceOrientationEvent`)
+  steers the aim, a tap fires a present, maybe a thumb button for boost. The game
+  isn't playable on a phone yet. iOS asks for motion permission from a tap, and
+  on phones pausing would rely on the Page Visibility API (blur is unreliable there).
 - **Keep the bounce trick:** bounce + boost + slide gets you out fast. It's a
   good exploit; keep it (a test pinning that it stays bounded would protect it).
 

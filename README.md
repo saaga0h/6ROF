@@ -13,7 +13,7 @@ npm run test:all                  # typecheck + unit + e2e
 ```
 
 **Controls:** mouse aims the nose (Descent-style, pointer lock) · A D slide sideways · S or Shift boost · Space fire a present ·
-↑ ↓ lift · ← → turn · wheel = mouse sensitivity · Esc pause. The sleigh always flies forward.
+↑ ↓ lift · ← → turn · wheel = mouse sensitivity · Esc pause (switching tab or window pauses too). The sleigh always flies forward.
 If the browser refuses pointer lock, the mouse works as a joystick: cursor offset from the centre sets the turn rate.
 The top-right HUD shows the keys the browser actually received (useful for spotting keyboard ghosting).
 
@@ -47,7 +47,7 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 
 **Score** (Day 8): top right. Each present scores once, when it lands: a new home's rooftop +10, its chimney top +25 (the present goes down the chimney), a home that already has one 0, and a miss −1, or −3 if it came from holding Space (carpet-bombing costs more). The score can go below zero. Deliveries in a row build a **streak** that multiplies them ×2, ×3 … up to ×5 (a chimney at ×5 is +125); a miss or a crash breaks it, a second present on the same home doesn't, and every 8 s without a new delivery wears it down one step. While it's on, the score shows it (`SCORE 135 ×3`). Under it, a feed like a stream's chat lists the latest landings with a word for each, misses included ("+25 Down the chimney!", "−3 Street confetti"), so you can keep your eyes on the next roof.
 
-**Levels** (Day 7, round 2): pick EASY, HARD or OLD SCHOOL on the start or pause screen (remembered; `?level=easy|hard|oldschool` overrides). Levels only change the helpers, never the rules: on **easy** a cross shows where a present fired now would land (about 80 m ahead in level flight), gold if it would deliver and grey if it would miss. Hard (the default) and old school have no marker. Delivered homes glow on every level.
+**Levels** (Day 7, round 2): pick EASY, HARD or OLD SCHOOL on the start or pause screen (remembered; `?level=easy|hard|oldschool` overrides). Levels change the helpers (and old school adds wind, below): on **easy** a cross shows where a present fired now would land (about 80 m ahead in level flight), gold if it would deliver and grey if it would miss. Hard (the default) and old school have no marker. Delivered homes glow on every level.
 
 **Wind** (Day 7, round 3): old school only, so it's harder than hard. A base wind of 1–5 m/s wanders slowly (±45°), and every 12 s a gust of 3–10 m/s blows for 2–4 s. Presents drift with the air under their parachute (a steady 3 m/s moves one ~12 m from a 30 m drop); the arc before it isn't pushed, so a dive that lands before the parachute opens beats the wind (on purpose: diving is the old school skill). The sleigh ignores the base wind, but a gust over 6 m/s pushes it by the excess. There is no gauge: the snow and the chimney smoke (on every level, straight up in calm air) show which way it blows.
 
