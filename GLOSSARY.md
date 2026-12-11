@@ -40,6 +40,17 @@ blocks; offices are not. A delivered home stays delivered and glows for the rest
 of the flight. A present on a wall, the street or an office is a miss.
 - In code: `Cannon.delivered`, a list of `homeKey(building)`. The key is where the home stands, so it stays with the house however the city is generated.
 
+**Score**: points for presents, counted once per present when it lands. A new
+home's rooftop +10, its chimney top +25 (the present goes **down the chimney**
+and is gone at once); a home that already has its present 0 (**again**);
+anything else is a **miss**: −1 from a fresh press, −3 from **autofire** (the
+2nd, 3rd… present of a held Space). New deliveries in a row are a **streak**:
+they score ×2, ×3 … up to ×5; a miss or a crash breaks it, "again" doesn't, and
+8 s without a new delivery wears it down one step.
+Shown top right; each landing also gets a line in the **feed** under it.
+- In code: `Cannon.score`, `Scored` and `Outcome` in `src/sim/presents.ts`; the feed is `src/render/feed.ts`.
+- Not: points, hits, kills. A miss is not a "fail": the feed cheers misses too.
+
 **Level**: how much help the player gets: easy, hard (the default) or old school. A
 level turns **helpers** on or off. Helpers today: the landing marker (easy only)
 and the delivered-home glow (every level). Future helpers (sonar, gift/cat radar,

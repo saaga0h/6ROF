@@ -8,6 +8,7 @@ import { cellOf, type Building, type City } from './city';
 import {
   CHUTE_DELAY, CHUTE_DRAG, CHUTE_FALL_SPEED, FIRE_INTERVAL, GRAVITY, MAX_PRESENTS, MUZZLE_OFFSET, MUZZLE_SPEED,
   MAX_SUBSTEP, PRESENT_RADIUS, PRESENT_RANGE, PRESENT_REST,
+  AUTOFIRE_MISS_POINTS, CHIMNEY_POINTS, MAX_STREAK, MISS_POINTS, ROOFTOP_POINTS, STREAK_WEAR,
 } from './config';
 import { buildingContact, groundAt, velocity, type Sleigh, type Vec } from './flight';
 import { groundNormal } from './terrain';
@@ -24,6 +25,21 @@ export interface Present {
   age: number; // seconds since fired; the parachute is open from CHUTE_DELAY on
   landed: boolean;
   restLeft: number; // once landed: seconds until it vanishes
+  autofire: boolean; // fired by holding Space (not the press that started it)
+}
+
+// How a landing went: a new home's chimney top or rooftop, a home that
+// already has its present, or anything else.
+export type Outcome = 'chimney' | 'rooftop' | 'again' | 'miss';
+export interface Scored {
+  id: number; // the present's
+  outcome: Outcome;
+  autofire: boolean;
+  multiplier: number; // streak bonus it scored with: 1–MAX_STREAK for a delivery, 1 otherwise
+  points: number;
+  x: number; // where it landed
+  y: number;
+  z: number;
 }
 
 export interface Cannon {
@@ -31,10 +47,16 @@ export interface Cannon {
   cooldown: number; // seconds until a held Space fires again
   nextId: number;
   delivered: readonly string[]; // homeKey of every home that got a present
+  firing: boolean; // Space was held on the last step
+  score: number;
+  scored: readonly Scored[]; // landings of the latest step only
+  streak: number; // new deliveries in a row, at most MAX_STREAK (a miss or a crash breaks it)
+  streakClock: number; // seconds since the last new delivery or wear step
+  lostStreak: number; // the streak broken in the latest step, 0 if none
 }
 
 export function newCannon(): Cannon {
-  return { presents: [], cooldown: 0, nextId: 1, delivered: [] };
+  return { presents: [], cooldown: 0, nextId: 1, delivered: [], firing: false, score: 0, scored: [], streak: 0, streakClock: 0, lostStreak: 0 };
 }
 
 // A home is told apart by where it stands, not by which object the city
@@ -53,8 +75,32 @@ export function stepPresents(cannon: Cannon, sleigh: Sleigh, fire: boolean, seco
   const air = airOf(wind);
   const delivered = [...cannon.delivered];
   const presents: Present[] = [];
+  const scored: Scored[] = [];
+  // Streak: a crash breaks it at once; presents landing during the stun start a new one.
+  let streak = cannon.streak;
+  let lostStreak = 0;
+  if (sleigh.crashed && streak > 0) [lostStreak, streak] = [streak, 0];
+  // It wears down one step every STREAK_WEAR seconds without a new delivery.
+  let streakClock = streak > 0 ? cannon.streakClock + seconds : 0;
+  if (streakClock >= STREAK_WEAR - 1e-9) [streak, streakClock] = [streak - 1, streakClock - STREAK_WEAR];
   for (const p of cannon.presents) {
-    const next = p.landed ? { ...p, restLeft: p.restLeft - seconds } : fly(p, seconds, city, delivered, air).present;
+    let next: Present;
+    if (p.landed) next = { ...p, restLeft: p.restLeft - seconds };
+    else {
+      const flown = fly(p, seconds, city, delivered, air);
+      next = flown.present;
+      if (flown.touched) {
+        // Scores once, here, when it lands (oldest first, so the older of two
+        // presents landing on one home together is the one that delivers).
+        const { outcome, chimney } = flown.touched;
+        // A new delivery adds to the streak, a miss breaks it, "again" leaves it be.
+        if (outcome === 'chimney' || outcome === 'rooftop') [streak, streakClock] = [Math.min(streak + 1, MAX_STREAK), 0];
+        else if (outcome === 'miss' && streak > 0) [lostStreak, streak] = [streak, 0];
+        const multiplier = outcome === 'chimney' || outcome === 'rooftop' ? Math.min(streak, MAX_STREAK) : 1;
+        scored.push({ id: p.id, outcome, autofire: p.autofire, multiplier, points: pointsFor(outcome, p.autofire) * multiplier, x: next.x, y: next.y, z: next.z });
+        if (chimney) continue; // down the chimney: gone at once
+      }
+    }
     const far = Math.hypot(next.x - sleigh.x, next.z - sleigh.z) > PRESENT_RANGE;
     if (next.landed && (next.restLeft <= 1e-9 || far)) continue;
     presents.push(next);
@@ -63,13 +109,21 @@ export function stepPresents(cannon: Cannon, sleigh: Sleigh, fire: boolean, seco
   let cooldown = fire ? Math.max(0, cannon.cooldown - seconds) : 0; // a new press fires at once
   let nextId = cannon.nextId;
   if (fire && cooldown <= 1e-9 && !sleigh.crashed) {
-    presents.push(fireFrom(sleigh, nextId++));
+    presents.push(fireFrom(sleigh, nextId++, cannon.firing)); // Space already held last step: autofire
     cooldown = FIRE_INTERVAL;
   }
-  return { presents: presents.slice(-MAX_PRESENTS), cooldown, nextId, delivered };
+  const score = scored.reduce((sum, s) => sum + s.points, cannon.score);
+  return { presents: presents.slice(-MAX_PRESENTS), cooldown, nextId, delivered, firing: fire, score, scored, streak, streakClock, lostStreak };
 }
 
-function fireFrom(s: Sleigh, id: number): Present {
+function pointsFor(outcome: Outcome, autofire: boolean): number {
+  if (outcome === 'chimney') return CHIMNEY_POINTS;
+  if (outcome === 'rooftop') return ROOFTOP_POINTS;
+  if (outcome === 'again') return 0;
+  return autofire ? AUTOFIRE_MISS_POINTS : MISS_POINTS;
+}
+
+function fireFrom(s: Sleigh, id: number, autofire = false): Present {
   const cp = Math.cos(s.pitch);
   const nose = { x: -Math.sin(s.heading) * cp, y: Math.sin(s.pitch), z: -Math.cos(s.heading) * cp };
   const v = velocity(s);
@@ -77,7 +131,7 @@ function fireFrom(s: Sleigh, id: number): Present {
     id,
     x: s.x + nose.x * MUZZLE_OFFSET, y: s.y + nose.y * MUZZLE_OFFSET, z: s.z + nose.z * MUZZLE_OFFSET,
     vx: v.x + nose.x * MUZZLE_SPEED, vy: v.y + nose.y * MUZZLE_SPEED, vz: v.z + nose.z * MUZZLE_SPEED,
-    age: 0, landed: false, restLeft: 0,
+    age: 0, landed: false, restLeft: 0, autofire,
   };
 }
 
@@ -85,7 +139,9 @@ function fireFrom(s: Sleigh, id: number): Present {
 // checked against the ground and the buildings around. Under the parachute the
 // horizontal speed fades toward the air's speed (0 in calm air), so the present
 // drifts with the wind; the arc before it isn't pushed.
-function fly(start: Present, seconds: number, city: City, delivered: string[], air: Air = CALM.base): { present: Present; normal?: Vec } {
+type Touch = { normal: Vec; outcome: Outcome; chimney: boolean }; // chimney: on a chimney top
+
+function fly(start: Present, seconds: number, city: City, delivered: string[], air: Air = CALM.base): { present: Present; normal?: Vec; touched?: Touch } {
   const p = { ...start };
   const n = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vy, p.vz) * seconds) / MAX_MOVE));
   const dt = seconds / n;
@@ -106,19 +162,20 @@ function fly(start: Present, seconds: number, city: City, delivered: string[], a
       p.vy = vy;
     }
     p.age += dt;
-    const normal = touchDown(p, city, delivered);
-    if (normal) return { present: { ...p, vx: 0, vy: 0, vz: 0, landed: true, restLeft: PRESENT_REST }, normal };
+    const touched = touchDown(p, city, delivered);
+    if (touched) return { present: { ...p, vx: 0, vy: 0, vz: 0, landed: true, restLeft: PRESENT_REST }, normal: touched.normal, touched };
   }
   return { present: p };
 }
 
-// Has it touched something? If so, put it just clear of the surface, record a
-// delivery when that surface is a home's rooftop, and return the surface normal.
-function touchDown(p: Present, city: City, delivered: string[]): Vec | undefined {
+// Has it touched something? If so, put it just clear of the surface and say
+// what it was: a home's rooftop or chimney top delivers (recorded in
+// `delivered`) unless that home already has its present; anything else misses.
+function touchDown(p: Present, city: City, delivered: string[]): Touch | undefined {
   const floor = groundAt(city, p.x, p.z) + PRESENT_RADIUS;
   if (p.y < floor) {
     p.y = floor;
-    return city.ground ? groundNormal(city.ground, p.x, p.z) : { x: 0, y: 1, z: 0 };
+    return { normal: city.ground ? groundNormal(city.ground, p.x, p.z) : { x: 0, y: 1, z: 0 }, outcome: 'miss', chimney: false };
   }
   for (const b of city.buildingsNear(p.x, p.z)) {
     const hit = buildingContact(p, PRESENT_RADIUS, b);
@@ -126,9 +183,13 @@ function touchDown(p: Present, city: City, delivered: string[]): Vec | undefined
     p.x = hit.point.x + hit.normal.x * PRESENT_RADIUS;
     p.y = hit.point.y + hit.normal.y * PRESENT_RADIUS;
     p.z = hit.point.z + hit.normal.z * PRESENT_RADIUS;
+    const onTop = hit.normal.y > UPWARD;
+    const chimney = onTop && hit.chimney;
+    if (!onTop || !isHome(b)) return { normal: hit.normal, outcome: 'miss', chimney };
     const key = homeKey(b);
-    if (hit.normal.y > UPWARD && isHome(b) && !delivered.includes(key)) delivered.push(key);
-    return hit.normal;
+    if (delivered.includes(key)) return { normal: hit.normal, outcome: 'again', chimney };
+    delivered.push(key);
+    return { normal: hit.normal, outcome: chimney ? 'chimney' : 'rooftop', chimney };
   }
   return undefined;
 }

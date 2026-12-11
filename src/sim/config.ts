@@ -94,6 +94,14 @@ export const PRESENT_RADIUS = 0.3; // collision sphere
 export const PRESENT_REST = 2; // seconds a landed present stays before it vanishes
 export const PRESENT_RANGE = 150; // a resting present further than this from the sleigh vanishes at once
 
+// Score, per present, when it lands (Day 8). A home scores once.
+export const ROOFTOP_POINTS = 10; // a new home's rooftop
+export const CHIMNEY_POINTS = 25; // a new home's chimney top: down the chimney
+export const MISS_POINTS = -1; // street, wall, office: a present from a fresh press
+export const AUTOFIRE_MISS_POINTS = -3; // the same, from a held Space: carpet-bombing costs more
+export const MAX_STREAK = 5; // deliveries in a row multiply points ×1, ×2 … up to ×5; a miss or crash resets
+export const STREAK_WEAR = 8; // seconds without a new delivery: the streak drops one step
+
 // Wind (old school only): base wind plus gusts; see src/sim/wind.ts.
 export const WIND_MIN = 1; // m/s, base wind
 export const WIND_MAX = 5;

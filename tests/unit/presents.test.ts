@@ -31,7 +31,7 @@ import { describe, expect, it } from 'vitest';
 import { createCity, type Building } from '../../src/sim/city';
 import { NO_CONTROLS, step, type Sleigh } from '../../src/sim/flight';
 import { GAME_KEYS, controlsFromKeys } from '../../src/sim/input';
-import { homeKey, newCannon, predictLanding, stepPresents, type Cannon, type Present } from '../../src/sim/presents';
+import { homeKey, newCannon, predictLanding, stepPresents, type Cannon, type Present, type Scored } from '../../src/sim/presents';
 import { CALM, type Wind } from '../../src/sim/wind';
 import { EMPTY, WALL, at, cityWith, near } from './helpers';
 
@@ -195,15 +195,18 @@ describe('what a present hits', () => {
     expect(p.y).toBeLessThan(9.155 + 0.3 / Math.cos(Math.PI / 6) + 0.05);
     expect(c.delivered).toEqual([homeKey(townhouse)]);
   });
-  it('a chimney top counts as the rooftop', () => {
+  it('a chimney top counts as the rooftop, and the present goes down it', () => {
     // Chimney 2 × 4 m, top at 12.5 m: the present is over it (z −81..−77) when it
     // gets down to 12.8 m, at z = −56 − 24·(1 − e^(−1.5·(18.96375 − 12.8)/4)) ≈ −77.62.
     // (Reaching the chimney's near side, z = −76.7, it is still at 13.7 m: above it.)
     const withChimney = { ...HOME, chimneys: [{ minX: -1, maxX: 1, minZ: -81, maxZ: -77, base: 10, top: 12.5 }] };
-    const c = run(ticks(4.5), { city: cityWith([withChimney]) });
-    const p = only(c);
-    near(p.y, 12.8, 1e-6, 'y');
-    near(p.z, -77.62, 0.05, 'z');
+    // Day 8: a present on a chimney top goes down the chimney (gone at once);
+    // where it landed is in `scored` (tests/unit/scoring.test.ts).
+    let landed: Scored | undefined;
+    const c = run(ticks(4.5), { city: cityWith([withChimney]), each: (c) => { landed ??= c.scored[0]; } });
+    expect(c.presents).toHaveLength(0);
+    near(landed!.y, 12.8, 1e-6, 'y');
+    near(landed!.z, -77.62, 0.05, 'z');
     expect(c.delivered).toEqual([homeKey(withChimney)]);
   });
   it('an office rooftop and the street are no delivery', () => {

@@ -162,6 +162,19 @@ fires every `FIRE_INTERVAL`. A falling present always finishes its fall, even
 out of sight, so a delivery is never lost to distance. `delivered` keeps homes
 by where they stand (`homeKey`), not by object, so it would survive a fixed map.
 
+**Score** (Day 8): `touchDown()` says what a landing present touched
+(`Outcome`: chimney, rooftop, again or miss); `stepPresents` turns it into
+points once, on the landing tick, adds them to `Cannon.score` and lists the
+step's landings in `Cannon.scored`. A present on a chimney top is removed at
+once (down the chimney). Autofire is known at firing time: Space was already
+held on the step before (`Cannon.firing`). `main.ts` feeds `scored` into the
+feed (`src/render/feed.ts`) on the game clock and draws `#score` / `#feed`.
+The streak lives in the cannon too (`Cannon.streak`): a new delivery adds one
+(up to `MAX_STREAK`) and scores × the streak; a miss, or the sleigh being
+crashed, resets it and reports the broken streak once in `Cannon.lostStreak`.
+`Cannon.streakClock` counts game time since the last new delivery: every
+`STREAK_WEAR` seconds the streak drops one step (not reported as lost).
+
 **Levels** (`src/sim/levels.ts`) choose which *helpers* are shown, and
 `rulesFor()` the one rule a level changes: wind, on old school only. Easy:
 landing marker + glow; hard (default): glow; old school: glow + wind.
@@ -188,6 +201,8 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
 | How presents and delivered homes look (parachute, trail, glow) | `drawPresents()` in `src/render/view.ts`; glow colour in `src/render/cityBoxes.ts` |
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
+| Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
+| Feed words, how long lines stay | `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
 | Tick rate, pause, HUD text | `src/main.ts` |
@@ -281,8 +296,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 313
-unit tests in 19 files, ~3 s; 43 e2e tests in 7 files, ~8 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 349
+unit tests in 21 files, ~3 s; 47 e2e tests in 8 files, ~8 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -294,12 +309,15 @@ unit tests in 19 files, ~3 s; 43 e2e tests in 7 files, ~8 s locally; all green):
 | `tests/unit/camera.test.ts` | 5 | chase-camera easing (look only) |
 | `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
+| `tests/unit/scoring.test.ts` | 23 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s |
+| `tests/unit/feed.test.ts` | 13 | feed line format and words per kind, 6 s lifetime, 6 lines; streak suffix, "streak lost" line, score text |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
 | `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
+| `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 
 When you change a movement rule: work out the new expected numbers on paper

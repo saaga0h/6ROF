@@ -6,6 +6,7 @@ import { GAME_KEYS, controlsFromKeys } from './sim/input';
 import { newCannon, predictLanding, stepPresents, type Cannon, type Landing, type Present } from './sim/presents';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
+import { scoreText, updateFeed, type FeedEntry } from './render/feed';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -21,6 +22,8 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 const view = createView($<HTMLCanvasElement>('#game'), city, { snow: params.get('snow') !== '0' });
 const hud = $('#hud');
 const keysHud = $('#keys');
+const scoreHud = $('#score');
+const feedList = $('#feed');
 const banner = $('#banner');
 const startButton = $<HTMLButtonElement>('#start');
 const levelsBox = $('#levels');
@@ -31,7 +34,9 @@ let sleigh: Sleigh = spawnSleigh();
 let prev: Sleigh = sleigh; // state one tick ago, for smooth drawing between ticks
 let cannon: Cannon = newCannon(); // the presents in the air and the homes delivered to
 let prevPresents: readonly Present[] = [];
-let simTicks = 0; // ticks since the page opened: the wind's clock
+let simTicks = 0; // ticks since the page opened: the wind's (and the feed's) clock
+let feed: FeedEntry[] = []; // the latest landings, for the feed under the score
+let shownFeed = ''; // what the feed list shows now (redrawn only when it changes)
 const held = new Set<string>();
 
 // ---- mouse ----
@@ -153,7 +158,20 @@ function tick() {
   prevPresents = cannon.presents;
   cannon = stepPresents(cannon, sleigh, controls.fire, TICK, city, wind);
   simTicks++;
+  feed = updateFeed(feed, cannon.scored, simTicks * TICK, cannon.lostStreak);
   updateMarker();
+}
+
+// The feed: newest at the bottom, the older half dimmed.
+function drawFeed() {
+  const now = simTicks * TICK;
+  const html = feed
+    .map((e) => {
+      const kind = e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again';
+      return `<li class="${kind}${now - e.at > 3 ? ' old' : ''}">${e.text}</li>`;
+    })
+    .join('');
+  if (html !== shownFeed) feedList.innerHTML = shownFeed = html;
 }
 
 // Presents too, matched by id (a new one appears where it was fired).
@@ -192,6 +210,8 @@ function draw(t: number, dt: number) {
   const pad = (n: number) => String(Math.round(n)).padStart(3, '0');
   const above = sleigh.y - (city.ground?.(sleigh.x, sleigh.z) ?? 0); // altitude above the ground
   hud.textContent = `ALT ${pad(above)}  HDG ${pad(deg)}  SPD ${pad(speed)}`;
+  scoreHud.textContent = scoreText(cannon.score, cannon.streak);
+  drawFeed();
   // Shows what the browser actually received: if a key combo is missing here,
   // the keyboard didn't send it (ghosting), not a game bug. The dot lights while
   // mouse movement arrives: if it goes dark while you move and hold a key, the

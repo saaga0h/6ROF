@@ -11,7 +11,16 @@
       #screen { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; }
       #game { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
       #hud { position: absolute; top: 2%; left: 2%; font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .1em; text-shadow: 2px 2px #000; }
-      #keys { position: absolute; top: 2%; right: 2%; font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .08em; text-shadow: 2px 2px #000; opacity: .8; }
+      /* Right column: score, key display, then the feed of landings. */
+      #side { position: absolute; top: 2%; right: 2%; display: flex; flex-direction: column; align-items: flex-end; gap: .4em; text-shadow: 2px 2px #000; pointer-events: none; }
+      #score { font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .1em; color: #f2c14e; }
+      #keys { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .08em; opacity: .8; }
+      #feed { list-style: none; margin: .6em 0 0; padding: 0; display: flex; flex-direction: column; align-items: flex-end; gap: .25em; font-size: clamp(10px, 1.6vw, 16px); }
+      #feed li { background: rgb(5 7 15 / .55); padding: .15em .5em; transition: opacity .5s; }
+      #feed li.hit { color: #f2c14e; }
+      #feed li.again { color: #c8ccd8; }
+      #feed li.miss { color: #9fb4ff; }
+      #feed li.old { opacity: .35; }
       #screen.stick { cursor: crosshair; }
       #screen.stick::after { content: ""; position: absolute; left: 45%; top: 45%; width: 10%; height: 10%; border: 1px dashed rgb(242 193 78 / .6); border-radius: 50%; pointer-events: none; }
       #screen.crashed #game { filter: sepia(1) saturate(4) hue-rotate(-40deg) brightness(.7); }
@@ -33,7 +42,11 @@
     <div id="screen">
       <canvas id="game" aria-label="Game view"></canvas>
       <div id="hud">ALT 030  HDG 000  SPD 024</div>
-      <div id="keys" aria-hidden="true"></div>
+      <div id="side">
+        <div id="score" aria-live="polite">SCORE 0</div>
+        <div id="keys" aria-hidden="true"></div>
+        <ul id="feed" aria-label="Deliveries"></ul>
+      </div>
       <div id="banner" hidden>CRASHED!</div>
       <button id="start" type="button">▶ CLICK TO FLY</button>
       <div id="levels" role="group" aria-label="Difficulty">

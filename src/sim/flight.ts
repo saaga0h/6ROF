@@ -180,19 +180,21 @@ function touches(p: Pick<Sleigh, 'x' | 'y' | 'z'>, s: Solid): boolean {
 }
 
 // Where a sphere of radius r at p touches a building, its pointed roof or a
-// chimney, if it does: the closest point on it and the outward normal there.
-export function buildingContact(p: Vec, r: number, b: Building): { point: Vec; normal: Vec } | undefined {
+// chimney, if it does: the closest point on it, the outward normal there, and
+// whether that was a chimney.
+export function buildingContact(p: Vec, r: number, b: Building): { point: Vec; normal: Vec; chimney: boolean } | undefined {
   // Quick reject: everything of a building (turned or not) stays within the
   // circle around its centre through its corners.
   const reach = Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + r;
   if ((p.x - (b.minX + b.maxX) / 2) ** 2 + (p.z - (b.minZ + b.maxZ) / 2) ** 2 > reach * reach) return undefined;
-  for (const solid of solidsOf(b)) {
+  const chimneys = b.chimneys?.length ?? 0;
+  for (const [i, solid] of solidsOf(b).entries()) {
     const c = closest(p, solid);
     const d = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z };
     const dist = Math.hypot(d.x, d.y, d.z);
     if (dist >= r) continue;
     const normal = dist > 1e-9 ? { x: d.x / dist, y: d.y / dist, z: d.z / dist } : { x: 0, y: 1, z: 0 };
-    return { point: c, normal };
+    return { point: c, normal, chimney: i >= 1 && i <= chimneys }; // solidsOf: walls, chimneys, roof
   }
   return undefined;
 }

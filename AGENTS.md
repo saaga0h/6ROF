@@ -15,7 +15,7 @@ This project is a series of planned tasks. So don't try to invent next steps.
 - `src/main.ts` — wiring: keyboard + mouse → controls, fixed 60 Hz clock → `step`, state → view + HUD.
 - `tests/unit/` — rules and pure render math. `tests/e2e/` — the real page.
 
-**Words:** [GLOSSARY.md](GLOSSARY.md) — one name per game concept (sleigh, city, rooftop, chimney, present, delivery, level, wind, tick). Read it before working; use those words in code, comments, tests, docs and when asking the user questions. If the user uses a different word, map it to the glossary term or ask. Add a new term there before using it.
+**Words:** [GLOSSARY.md](GLOSSARY.md) — one name per game concept (sleigh, city, rooftop, chimney, present, delivery, score, level, wind, tick). Read it before working; use those words in code, comments, tests, docs and when asking the user questions. If the user uses a different word, map it to the glossary term or ask. Add a new term there before using it.
 
 **Start here:** [ARCHITECTURE.md](ARCHITECTURE.md) — how a key press reaches the rules and the screen (diagrams), where to change sleigh movement, and the handover: how to open the game and run its tests.
 
