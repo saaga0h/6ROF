@@ -7,15 +7,15 @@ async function open(page: Page, extra = '') {
   await page.goto(`/?test&seed=1225${extra}`);
   await page.waitForFunction(() => window.__game?.testMode === true);
 }
-async function hold(page: Page, keys: string[], frames: number) {
+async function holdTicks(page: Page, keys: string[], ticks: number) {
   for (const k of keys) await page.keyboard.down(k);
-  await page.evaluate((n) => window.__game.advance(n), frames);
+  await page.evaluate((n) => window.__game.advance(n), ticks);
   for (const k of keys) await page.keyboard.up(k);
 }
 // At the 80 m ceiling every building (max 60 m) is below the horizon, so the
 // top third of the screen shows only sky.
 async function climbToCeiling(page: Page) {
-  await hold(page, ['ArrowUp'], 600);
+  await holdTicks(page, ['ArrowUp'], 600);
 }
 
 // Stars in the top third of the screen: pixels clearly brighter than the sky
@@ -83,21 +83,21 @@ test('stars are warm-coloured: redder than they are blue', async ({ page }) => {
 test('flying straight, the stars stay exactly where they are on screen', async ({ page }) => {
   await open(page, '&snow=0');
   await climbToCeiling(page);
-  await hold(page, [], 60); // let the camera settle
+  await holdTicks(page, [], 60); // let the camera settle
   const before = await starPixels(page);
   expect(before.length).toBeGreaterThanOrEqual(30); // otherwise "no stars" would trivially pass
-  await hold(page, [], 60); // fly 24 m straight on
+  await holdTicks(page, [], 60); // fly 24 m straight on
   expect(await starPixels(page)).toEqual(before);
 });
 
 test('turning right, the stars sweep left across the screen', async ({ page }) => {
   await open(page, '&snow=0');
   await climbToCeiling(page);
-  await hold(page, [], 60);
+  await holdTicks(page, [], 60);
   const toXY = (p: string) => p.split(',').map(Number) as [number, number];
   const before = (await starPixels(page)).map(toXY);
-  await hold(page, ['ArrowRight'], 10); // aim 15° (0.2618 rad) right
-  await hold(page, [], 60); // nose and camera settle there
+  await holdTicks(page, ['ArrowRight'], 10); // aim 15° (0.2618 rad) right
+  await holdTicks(page, [], 60); // nose and camera settle there
   const after = (await starPixels(page)).map(toXY);
   expect(after.length).toBeGreaterThanOrEqual(30); // otherwise "no stars" would trivially pass
   // How many star pixels line up if the old sky is shifted dx pixels sideways?
@@ -119,16 +119,16 @@ test('turning right, the stars sweep left across the screen', async ({ page }) =
 test('snow is falling: with snow on, the sky changes while flying straight', async ({ page }) => {
   await open(page);
   await climbToCeiling(page);
-  await hold(page, [], 60);
+  await holdTicks(page, [], 60);
   const before = await starPixels(page);
-  await hold(page, [], 30);
+  await holdTicks(page, [], 30);
   expect(await starPixels(page)).not.toEqual(before);
 });
 
 test('ground fog: low down, the far end of the street disappears into pale mist', async ({ page }) => {
   await open(page, '&snow=0');
-  await hold(page, ['ArrowDown'], 240); // street level
-  await hold(page, [], 60);
+  await holdTicks(page, ['ArrowDown'], 240); // street level
+  await holdTicks(page, [], 60);
   const [r, g, b] = await horizonColour(page);
   // Mist is a pale grey-blue, much lighter than the night sky (11, 16, 38).
   expect(r + g + b).toBeGreaterThan(3 * 60);

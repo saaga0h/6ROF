@@ -11,7 +11,7 @@ describe('starting position', () => {
   it('spawns at the origin intersection, 30 m up, level, facing north at cruise speed', () => {
     expect(spawnSleigh()).toEqual({
       x: 0, y: 30, z: 0, heading: 0, pitch: 0, aimHeading: 0, aimPitch: 0,
-      speed: 24, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, respawnIn: 0,
+      speed: 24, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, stunLeft: 0,
       hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0,
     });
   });
@@ -60,10 +60,10 @@ describe('the sleigh always flies forward', () => {
     expect(s.z).toBeCloseTo(0);
   });
   it('result does not depend on frame rate', () => {
-    for (const fps of [30, 60, 144]) {
-      const s = hold(spawnSleigh(), DOWN, 1, EMPTY, fps);
-      near(s.z, -24, 0.05, `z @${fps} fps`);
-      near(s.y, 23.188, 0.1, `y @${fps} fps`);
+    for (const hz of [30, 60, 144]) {
+      const s = hold(spawnSleigh(), DOWN, 1, EMPTY, hz);
+      near(s.z, -24, 0.05, `z @${hz} Hz`);
+      near(s.y, 23.188, 0.1, `y @${hz} Hz`);
     }
   });
 });
@@ -130,7 +130,7 @@ describe('crashing into buildings', () => {
     expect(s.z).toBeGreaterThan(-10);
   });
   it('one huge time step cannot tunnel through the wall', () => {
-    const s = step(low(), NO_CONTROLS, 1, wall); // one 1 s step, shorter than the respawn delay
+    const s = step(low(), NO_CONTROLS, 1, wall); // one 1 s step, shorter than the stun
     expect(s.crashed).toBe(true);
     expect(s.z).toBeGreaterThan(-10);
   });
@@ -142,7 +142,7 @@ describe('crashing into buildings', () => {
     expect(crashesWithin(at({ x: 7, y: 10 }), NO_CONTROLS, 2, wall)).toBe(false);
   });
   it('controls do nothing while crashed', () => {
-    const crashed = at({ x: 3, y: 10, z: -9, crashed: true, respawnIn: 1.5, hitNz: 1, hitNy: 0 });
+    const crashed = at({ x: 3, y: 10, z: -9, crashed: true, stunLeft: 1.5, hitNz: 1, hitNy: 0 });
     const s = hold(crashed, { ...UP, boost: true }, 0.5, wall);
     expect([s.x, s.y, s.z, s.speed]).toEqual([3, 10, -9, 24]);
   });

@@ -58,7 +58,7 @@ describe('flying the real city', () => {
     let highest = 0;
     for (let i = 0; i < 60 * 60; i++) {
       s = step(s, { ...NO_CONTROLS, down: true }, 1 / 60, city);
-      expect(s.crashed, `crashed at frame ${i}, z=${s.z.toFixed(1)}`).toBe(false);
+      expect(s.crashed, `crashed at tick ${i}, z=${s.z.toFixed(1)}`).toBe(false);
       expect(s.y).toBeGreaterThanOrEqual(g(s.x, s.z) + 1.5 - 1e-6); // never underground
       highest = Math.max(highest, g(s.x, s.z));
     }

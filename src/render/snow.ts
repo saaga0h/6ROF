@@ -1,5 +1,5 @@
 // Gentle snowfall, visual only. Flakes hang in the world (so you rush past
-// them), fall slowly with a little drift, and always fill a box around the
+// them), fall slowly with a little drift (plus the wind, on old school), and always fill a box around the
 // camera: a flake that leaves the box comes back in on the opposite side.
 import { mulberry32 } from '../sim/rng';
 
@@ -39,11 +39,12 @@ function wrap(v: number, centre: number, half: number): number {
   return v;
 }
 
-export function stepSnow(flakes: Flake[], dt: number, camera: Point): Flake[] {
+// air: how the air moves (wind, old school); the flakes blow with it.
+export function stepSnow(flakes: Flake[], dt: number, camera: Point, air = { x: 0, z: 0 }): Flake[] {
   return flakes.map((f) => ({
     ...f,
-    x: wrap(f.x + f.driftX * dt, camera.x, HALF_WIDTH),
+    x: wrap(f.x + (f.driftX + air.x) * dt, camera.x, HALF_WIDTH),
     y: wrap(f.y - FALL_SPEED * dt, camera.y, HALF_HEIGHT),
-    z: wrap(f.z + f.driftZ * dt, camera.z, HALF_WIDTH),
+    z: wrap(f.z + (f.driftZ + air.z) * dt, camera.z, HALF_WIDTH),
   }));
 }

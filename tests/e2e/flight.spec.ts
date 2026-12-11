@@ -1,6 +1,6 @@
 // End-to-end: the real page, real keyboard events, real game loop and WebGL.
 // ?test freezes the clock so every test decides exactly how many 1/60 s
-// frames pass — no sleeps, no flakiness, nobody has to play.
+// ticks pass — no sleeps, no flakiness, nobody has to play.
 import { expect, test, type Page } from '@playwright/test';
 
 const SEED = 1225;
@@ -14,10 +14,10 @@ async function open(page: Page, extra = '') {
   return errors;
 }
 
-// Hold real arrow keys down while `frames` frames pass.
-async function hold(page: Page, keys: string[], frames: number) {
+// Hold real arrow keys down while `ticks` ticks pass.
+async function holdTicks(page: Page, keys: string[], ticks: number) {
   for (const k of keys) await page.keyboard.down(k);
-  await page.evaluate((n) => window.__game.advance(n), frames);
+  await page.evaluate((n) => window.__game.advance(n), ticks);
   for (const k of keys) await page.keyboard.up(k);
   return page.evaluate(() => window.__game.state());
 }
@@ -45,52 +45,52 @@ test('loads without errors and actually draws a 3D scene', async ({ page }) => {
 // Expected values: closed-form solutions of the flight rules (see unit tests).
 test('Up arrow climbs: lift builds up, 2.2 m in the first half second', async ({ page }) => {
   await open(page);
-  const s = await hold(page, ['ArrowUp'], 30);
+  const s = await holdTicks(page, ['ArrowUp'], 30);
   expect(Math.abs(s.y - 32.207)).toBeLessThan(0.05);
   await expect(hud(page)).toContainText('ALT 032');
 });
 
 test('Down arrow dives: 2.2 m in the first half second', async ({ page }) => {
   await open(page);
-  const s = await hold(page, ['ArrowDown'], 30);
+  const s = await holdTicks(page, ['ArrowDown'], 30);
   expect(Math.abs(s.y - 27.793)).toBeLessThan(0.05);
   await expect(hud(page)).toContainText('ALT 028');
 });
 
 test('Left and Right arrows turn the sleigh, the nose following the aim', async ({ page }) => {
   await open(page);
-  await hold(page, ['ArrowUp'], 600); // above every rooftop (max 60 m): this tests steering, not the city layout
-  const s = await hold(page, ['ArrowLeft'], 60);
+  await holdTicks(page, ['ArrowUp'], 600); // above every rooftop (max 60 m): this tests steering, not the city layout
+  const s = await holdTicks(page, ['ArrowLeft'], 60);
   expect(s.aimHeading).toBeCloseTo(Math.PI / 2, 2); // aim swung 90° left
   expect(s.heading).toBeGreaterThan(1); // nose most of the way there
-  await hold(page, ['ArrowRight'], 120); // aim swings 180° right: now east
-  await hold(page, [], 90); // let the nose settle
+  await holdTicks(page, ['ArrowRight'], 120); // aim swings 180° right: now east
+  await holdTicks(page, [], 90); // let the nose settle
   await expect(hud(page)).toContainText('HDG 090');
 });
 
 test('it never flies above the 80 m ceiling or below street level', async ({ page }) => {
   await open(page);
-  expect((await hold(page, ['ArrowUp'], 600)).y).toBe(80); // still on the flat ground around the spawn
+  expect((await holdTicks(page, ['ArrowUp'], 600)).y).toBe(80); // still on the flat ground around the spawn
   await expect(hud(page)).toContainText('ALT 080');
   await open(page); // start again: the floor near the spawn, before the hills begin
-  expect((await hold(page, ['ArrowDown'], 180)).y).toBe(1.5);
+  expect((await holdTicks(page, ['ArrowDown'], 180)).y).toBe(1.5);
 });
 
 test('it keeps flying forward on its own', async ({ page }) => {
   await open(page);
-  const s = await hold(page, [], 60);
+  const s = await holdTicks(page, [], 60);
   expect(s.z).toBeCloseTo(-24);
 });
 
-test('turning into the buildings at street level crashes, then respawns', async ({ page }) => {
+test('turning into the buildings at street level crashes, then recovers', async ({ page }) => {
   await open(page);
-  await hold(page, ['ArrowDown'], 180); // drop to street level
+  await holdTicks(page, ['ArrowDown'], 180); // drop to street level
   await expect(banner(page)).toBeHidden();
 
   await page.keyboard.down('ArrowRight');
   let crashedAt = -1;
-  for (let f = 0; f < 300; f++) {
-    if ((await page.evaluate(() => window.__game.advance(1))).crashed) { crashedAt = f; break; }
+  for (let t = 0; t < 300; t++) {
+    if ((await page.evaluate(() => window.__game.advance(1))).crashed) { crashedAt = t; break; }
   }
   await page.keyboard.up('ArrowRight');
   expect(crashedAt, 'should hit a building within 5 s of turning').toBeGreaterThanOrEqual(0);
@@ -98,8 +98,8 @@ test('turning into the buildings at street level crashes, then respawns', async 
 
   // Stunned longer the faster you hit: wait out exactly the stun the game reports.
   const crashed = await page.evaluate(() => window.__game.state());
-  expect(crashed.respawnIn).toBeGreaterThan(0.5);
-  const after = await hold(page, [], Math.ceil(crashed.respawnIn * 60) + 1);
+  expect(crashed.stunLeft).toBeGreaterThan(0.5);
+  const after = await holdTicks(page, [], Math.ceil(crashed.stunLeft * 60) + 1);
   expect(after.crashed).toBe(false);
   expect(Math.hypot(after.x - crashed.x, after.z - crashed.z)).toBeLessThan(1); // recovered on the spot
   expect(after.speed).toBeGreaterThanOrEqual(12); // recovers at 12 m/s, already picking up speed
@@ -111,9 +111,9 @@ test('same seed + same keys = same flight (replays will work)', async ({ browser
   const fly = async () => {
     const page = await browser.newPage();
     await open(page);
-    await hold(page, ['ArrowLeft', 'ArrowUp'], 45);
-    await hold(page, ['ArrowRight'], 80);
-    const s = await hold(page, ['ArrowDown'], 40);
+    await holdTicks(page, ['ArrowLeft', 'ArrowUp'], 45);
+    await holdTicks(page, ['ArrowRight'], 80);
+    const s = await holdTicks(page, ['ArrowDown'], 40);
     await page.close();
     return s;
   };
@@ -134,12 +134,12 @@ test('without ?test it waits for a click, then runs by itself in real time', asy
 
 test('A slides left: 2.9 m in half a second as the thruster builds up', async ({ page }) => {
   await open(page);
-  expect(Math.abs((await hold(page, ['KeyA'], 30)).x + 2.943)).toBeLessThan(0.05);
+  expect(Math.abs((await holdTicks(page, ['KeyA'], 30)).x + 2.943)).toBeLessThan(0.05);
 });
 
 test('D slides right: 2.9 m in half a second (the street is only 16 m wide)', async ({ page }) => {
   await open(page);
-  const s = await hold(page, ['KeyD'], 30);
+  const s = await holdTicks(page, ['KeyD'], 30);
   expect(Math.abs(s.x - 2.943)).toBeLessThan(0.05);
   expect(s.crashed).toBe(false);
 });
@@ -162,7 +162,7 @@ test('pointer-locked mouse: the aim moves instantly, the nose follows', async ({
   await page.mouse.move(400, 300);
   const before = await page.evaluate(() => window.__game.advance(1)); // settle the first move
   await page.mouse.move(500, 300); // 100 px right, default sensitivity ×1.5
-  const aimed = await page.evaluate(() => window.__game.state()); // no frame needed: applied on the event
+  const aimed = await page.evaluate(() => window.__game.state()); // no tick needed: applied on the event
   expect(aimed.aimHeading - before.aimHeading).toBeCloseTo(-0.375, 2); // aim moved right
   expect(aimed.heading).toBe(before.heading); // nose hasn't turned yet
   await page.mouse.move(500, 200); // 100 px up
@@ -192,14 +192,14 @@ test('pointer-locked mouse: the first mouse event moves nothing, the next ones d
 
 test('joystick mouse (no pointer lock): cursor right of centre keeps turning right', async ({ page }) => {
   await open(page, '&mouse=stick');
-  await hold(page, ['ArrowUp'], 600); // above every rooftop (max 60 m): this tests steering, not the city layout
+  await holdTicks(page, ['ArrowUp'], 600); // above every rooftop (max 60 m): this tests steering, not the city layout
   const box = (await page.locator('#screen').boundingBox())!;
   const cy = box.y + box.height / 2;
   await page.mouse.move(box.x + box.width / 2, cy); // centre: no turn
   expect((await page.evaluate(() => window.__game.advance(30))).heading).toBe(0);
   await page.mouse.move(box.x + box.width - 1, cy); // right edge: aim runs right as far as it may
   const s = await page.evaluate(() => window.__game.advance(30));
-  expect(s.aimHeading - s.heading).toBeLessThan(-0.9); // aim ~1 rad ahead (the nose moved a bit this frame)
+  expect(s.aimHeading - s.heading).toBeLessThan(-0.9); // aim ~1 rad ahead (the nose moved a bit this tick)
   expect(s.heading).toBeLessThan(-0.2); // nose turning right
   await expect(page.locator('#keys')).toContainText('STICK');
   await page.mouse.move(box.x + box.width / 2, box.y - 20); // leave the game: the aim stops moving
@@ -248,7 +248,7 @@ test('mouse dot goes dark when no mouse movement arrives', async ({ page }) => {
 
 test('while crashed you can still aim, and you recover facing away from the wall', async ({ page }) => {
   await open(page, '&mouse=delta');
-  await hold(page, ['ArrowDown'], 180); // street level
+  await holdTicks(page, ['ArrowDown'], 180); // street level
   await page.keyboard.down('ArrowRight');
   let s = await page.evaluate(() => window.__game.state());
   for (let f = 0; f < 300 && !s.crashed; f++) s = await page.evaluate(() => window.__game.advance(1));
@@ -263,7 +263,7 @@ test('while crashed you can still aim, and you recover facing away from the wall
   expect(aimed.crashed).toBe(true);
   expect(aimed.aimHeading - before.aimHeading).toBeCloseTo(0.375, 2);
 
-  const after = await hold(page, [], Math.ceil(aimed.respawnIn * 60) + 1);
+  const after = await holdTicks(page, [], Math.ceil(aimed.stunLeft * 60) + 1);
   expect(after.crashed).toBe(false);
   // Facing the aim — or its mirror image if the aim still pointed into the wall.
   const n = { x: aimed.hitNx, z: aimed.hitNz };

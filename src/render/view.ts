@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import type { City } from '../sim/city';
 import { alleysOf, cellOf, districtOf } from '../sim/city';
 import type { Controls, Sleigh } from '../sim/flight';
-import { CELL, SUPERBLOCK } from '../sim/config';
+import type { Cannon, Landing, Present } from '../sim/presents';
+import type { Air } from '../sim/wind';
+import { CELL, CHUTE_DELAY, MAX_PRESENTS, PRESENT_RADIUS, SUPERBLOCK } from '../sim/config';
 import { followCamera, type CameraAim } from './camera';
 import { cityBoxes, type DrawBox, type DrawRoof } from './cityBoxes';
 import { MIST_COLOUR, installHeightFog } from './fog';
@@ -21,6 +23,17 @@ const MAX_BUILDINGS = (2 * VIEW_CELLS + 1) ** 2 * 16; // up to 3×3 lots per blo
 const MAX_CHIMNEYS = (2 * VIEW_CELLS + 1) ** 2 * 16; // up to 4 apartments × 4 chimneys
 const MAX_ROOFS = (2 * VIEW_CELLS + 1) ** 2 * 16; // one per townhouse
 const SKY = 0x0b1026;
+const PRESENT_COLOURS = [0xd8282e, 0x2e9e5b, 0xf2c14e, 0x3d6fd8, 0xb04fc8]; // wrapping paper
+const CHUTE_SIZE = 1.1; // parachute radius
+const CHUTE_HEIGHT = 1.8; // parachute dome above the present's centre
+const TRAIL_POINTS = 24; // a trail keeps this many recent positions (~0.3 m apart)
+const MARKER_DELIVERS = 0xf2c14e; // gold, like the aim ring
+const MARKER_MISS = 0xc8ccd8; // light grey, on a dark rim
+const SMOKE_RANGE = 120; // chimneys smoke within this distance of the sleigh
+const MAX_PLUMES = 48; // the nearest ones
+const SMOKE_PUFFS = 6; // per plume
+const SMOKE_LIFE = 4; // seconds a puff lives
+const SMOKE_RISE = 1.5; // m/s: calm air, a plume ~6 m tall
 
 export interface ViewStats {
   buildings: number;
@@ -28,11 +41,17 @@ export interface ViewStats {
   nearestChimney: { x: number; z: number } | null; // to the sleigh, at the last render
   trianglesDrawn: number; // what the renderer really drew in the last frame
   roofs: number; // pointed roofs being drawn
+  presents: number; // presents being drawn
+  lit: number; // delivered homes glowing in view
+  marker: { x: number; y: number; z: number; delivers: boolean } | null; // landing marker, if shown
+  smoke: number; // chimney smoke plumes drawn
 }
 
 export interface View {
   // dt: seconds since the last render, for smoothing (camera lag, banking).
-  render(sleigh: Sleigh, controls: Controls, dt: number): void;
+  // marker: where a present fired now would land (only when that helper is on).
+  // air: how the air moves (wind, old school): snow and chimney smoke drift with it.
+  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air): void;
   stats(): ViewStats; // what is being drawn (for tests)
 }
 
@@ -124,13 +143,15 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   // Buildings: one instanced box mesh + one merged outline geometry.
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const buildings = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), MAX_BUILDINGS);
+  // Delivered homes glow by themselves (emissive), so they read as lit even in the dark.
+  const litBuildings = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial({ emissive: 0x9a6418 }), MAX_BUILDINGS);
   const outlineGeo = new THREE.BufferGeometry();
   const outlines = new THREE.LineSegments(outlineGeo, new THREE.LineBasicMaterial({ color: 0x9fb0ff }));
   const chimneys = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), MAX_CHIMNEYS);
   // Pointed roofs: one unit prism (ridge along x, 1 high), stretched per house.
   const prism = makeRoofPrism();
   const roofs = new THREE.InstancedMesh(prism, new THREE.MeshLambertMaterial({ flatShading: true }), MAX_ROOFS);
-  scene.add(buildings, outlines, chimneys, roofs);
+  scene.add(buildings, litBuildings, outlines, chimneys, roofs);
   let chimneySpots: { x: number; z: number }[] = [];
   let lastSleigh = { x: 0, z: 0 };
 
@@ -161,13 +182,64 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   reticle.renderOrder = 10;
   scene.add(reticle);
 
+  // Presents: wrapped boxes, a parachute once it opens (dome + 4 strings), and
+  // a fading trail behind each falling present (looks only, kept here in the view).
+  const presentMeshes = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(2 * PRESENT_RADIUS, 2 * PRESENT_RADIUS, 2 * PRESENT_RADIUS),
+    new THREE.MeshLambertMaterial({ flatShading: true }),
+    MAX_PRESENTS,
+  );
+  const chutes = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(CHUTE_SIZE, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: 0xf4efe6, side: THREE.DoubleSide, flatShading: true }),
+    MAX_PRESENTS,
+  );
+  const presentLineGeo = new THREE.BufferGeometry();
+  const presentLines = new THREE.LineSegments(presentLineGeo, new THREE.LineBasicMaterial({ vertexColors: true, fog: false })) // a magic trail: shines through the mist;
+  for (const mesh of [presentMeshes, chutes, presentLines]) mesh.frustumCulled = false; // few, and they move
+  presentMeshes.count = chutes.count = 0;
+  scene.add(presentMeshes, chutes, presentLines);
+  const trails = new Map<number, THREE.Vector3[]>(); // present id -> recent positions, newest last
+
+  // Landing marker: a cross lying on the surface where a present fired now
+  // would land, gold for a new delivery, grey for a miss, with a dark rim so
+  // it reads on light streets and dark rooftops alike. Its arms follow the
+  // city grid (on a rooftop or street, along x and z).
+  const markerCross = new THREE.Group();
+  const markerFill = new THREE.MeshBasicMaterial({ color: MARKER_MISS, side: THREE.DoubleSide, fog: false });
+  const markerRim = new THREE.MeshBasicMaterial({ color: 0x0b1026, side: THREE.DoubleSide, fog: false });
+  for (const turn of [0, Math.PI / 2]) {
+    markerCross.add(
+      new THREE.Mesh(new THREE.PlaneGeometry(6, 1.4).rotateZ(turn), markerRim),
+      new THREE.Mesh(new THREE.PlaneGeometry(5.4, 0.8).rotateZ(turn).translate(0, 0, 0.02), markerFill),
+    );
+  }
+  markerCross.visible = false;
+  scene.add(markerCross);
+  let shownMarker: Landing | undefined;
+
+  // Chimney smoke, on every level: puffs rise from the chimneys near the
+  // sleigh and drift with the air, so in calm air plumes stand straight and in
+  // the wind they lean. The only wind indicator besides the snow (no HUD).
+  const smoke = new THREE.InstancedMesh(
+    box,
+    new THREE.MeshBasicMaterial({ color: 0x9aa0b4, transparent: true, opacity: 0.4, depthWrite: false }),
+    MAX_PLUMES * SMOKE_PUFFS,
+  );
+  smoke.frustumCulled = false; // the puffs move every frame; no stale bounding sphere
+  smoke.count = 0;
+  scene.add(smoke);
+  let smokeSources: { x: number; y: number; z: number; phase: number }[] = []; // chimney tops in view
+  let smokeTime = 0;
+  let plumes = 0;
+
   let shownCell = '';
   let bank = 0;
   let lastHeading = 0;
   let cam: CameraAim | undefined;
   const m = new THREE.Matrix4();
 
-  function rebuildCity(cx: number, cz: number) {
+  function rebuildCity(cx: number, cz: number, delivered: readonly string[]) {
     const boxEdges = new THREE.EdgesGeometry(box).getAttribute('position') as THREE.BufferAttribute;
     const roofEdges = new THREE.EdgesGeometry(prism).getAttribute('position') as THREE.BufferAttribute;
     const lines: number[] = [];
@@ -208,15 +280,105 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       mesh.computeBoundingSphere();
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     };
-    const drawn = cityBoxes(city, cx, cz, VIEW_CELLS);
-    place(buildings, drawn.buildings, boxEdges, () => false);
+    const drawn = cityBoxes(city, cx, cz, VIEW_CELLS, new Set(delivered));
+    place(buildings, drawn.buildings.filter((b) => !b.lit), boxEdges, () => false);
+    place(litBuildings, drawn.buildings.filter((b) => b.lit), boxEdges, () => false);
     place(chimneys, drawn.chimneys, boxEdges, () => false);
     place(roofs, drawn.roofs, roofEdges, (r) => !r.ridgeAlongX);
     chimneySpots = drawn.chimneys.map((c) => ({ x: (c.minX + c.maxX) / 2, z: (c.minZ + c.maxZ) / 2 }));
+    smokeSources = drawn.chimneys.map((c, i) => {
+      // The chimney's centre, turned with its building (as three.js turns about y).
+      const [px, pz, a] = [c.pivotX ?? 0, c.pivotZ ?? 0, c.angle ?? 0];
+      const [dx, dz] = [(c.minX + c.maxX) / 2 - px, (c.minZ + c.maxZ) / 2 - pz];
+      return { x: px + dx * Math.cos(a) + dz * Math.sin(a), y: c.top, z: pz - dx * Math.sin(a) + dz * Math.cos(a), phase: (i * 0.618) % 1 };
+    });
     outlineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
     outlineGeo.computeBoundingSphere();
     grid.position.set(cx * CELL, 0.05, cz * CELL);
     ground.position.set(cx * CELL, 0, cz * CELL);
+  }
+
+  function drawPresents(presents: readonly Present[]) {
+    const colour = new THREE.Color();
+    const lines: number[] = [];
+    const lineColours: number[] = [];
+    const line = (a: THREE.Vector3, b: THREE.Vector3, ca: THREE.Color, cb: THREE.Color) => {
+      lines.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      lineColours.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b);
+    };
+    let chuteCount = 0;
+    presents.forEach((p, i) => {
+      m.makeRotationY(p.id * 0.7).setPosition(p.x, p.y, p.z); // each one turned a little differently
+      presentMeshes.setMatrixAt(i, m);
+      presentMeshes.setColorAt(i, colour.setHex(PRESENT_COLOURS[p.id % PRESENT_COLOURS.length]!));
+      if (!p.landed && p.age >= CHUTE_DELAY) {
+        const top = new THREE.Vector3(p.x, p.y + CHUTE_HEIGHT, p.z);
+        m.makeTranslation(top.x, top.y, top.z);
+        chutes.setMatrixAt(chuteCount++, m);
+        const knot = new THREE.Vector3(p.x, p.y + PRESENT_RADIUS, p.z);
+        const white = new THREE.Color(0xf4efe6);
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          line(knot, top.clone().add(new THREE.Vector3(dx * CHUTE_SIZE, 0, dz * CHUTE_SIZE)), white, white);
+        }
+      }
+      // Trail: remember where it has been while it falls.
+      const trail = trails.get(p.id) ?? [];
+      const last = trail[trail.length - 1];
+      if (!p.landed && (!last || last.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) > 0.3)) trail.push(new THREE.Vector3(p.x, p.y, p.z));
+      trails.set(p.id, trail);
+    });
+    presentMeshes.count = presents.length;
+    chutes.count = chuteCount;
+    presentMeshes.instanceMatrix.needsUpdate = chutes.instanceMatrix.needsUpdate = true;
+    if (presentMeshes.instanceColor) presentMeshes.instanceColor.needsUpdate = true;
+
+    // Trails of landed or vanished presents shrink away from the tail; all keep TRAIL_POINTS at most.
+    const falling = new Set(presents.filter((p) => !p.landed).map((p) => p.id));
+    const head = new THREE.Color(0xfff2b0); // bright at the present, fading into the mist
+    const tail = new THREE.Color(MIST_COLOUR);
+    for (const [id, trail] of trails) {
+      if (!falling.has(id) || trail.length > TRAIL_POINTS) trail.shift();
+      if (trail.length === 0) { trails.delete(id); continue; }
+      for (let k = 1; k < trail.length; k++) {
+        const fadeA = tail.clone().lerp(head, (k - 1) / TRAIL_POINTS);
+        const fadeB = tail.clone().lerp(head, k / TRAIL_POINTS);
+        line(trail[k - 1]!, trail[k]!, fadeA, fadeB);
+      }
+    }
+    presentLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+    presentLineGeo.setAttribute('color', new THREE.Float32BufferAttribute(lineColours, 3));
+  }
+
+  function drawSmoke(at: { x: number; z: number }, air: Air, dt: number) {
+    smokeTime += dt;
+    const near = smokeSources
+      .map((c) => ({ c, d: Math.hypot(c.x - at.x, c.z - at.z) }))
+      .filter((n) => n.d < SMOKE_RANGE)
+      .sort((p, q) => p.d - q.d)
+      .slice(0, MAX_PLUMES);
+    let i = 0;
+    for (const { c } of near) {
+      for (let k = 0; k < SMOKE_PUFFS; k++) {
+        const age = (((smokeTime / SMOKE_LIFE + c.phase + k / SMOKE_PUFFS) % 1) + 1) % 1 * SMOKE_LIFE;
+        const size = 0.5 + 0.9 * Math.sin((Math.PI * age) / SMOKE_LIFE); // swells, then thins out
+        m.makeScale(size, size, size).setPosition(c.x + air.x * age, c.y + 0.3 + SMOKE_RISE * age - size / 2, c.z + air.z * age);
+        smoke.setMatrixAt(i++, m);
+      }
+    }
+    smoke.count = i;
+    smoke.instanceMatrix.needsUpdate = true;
+    plumes = near.length;
+  }
+
+  function drawMarker(marker: Landing | undefined) {
+    shownMarker = marker;
+    markerCross.visible = marker !== undefined;
+    if (!marker) return;
+    const n = new THREE.Vector3(marker.normal.x, marker.normal.y, marker.normal.z);
+    // On the surface under the resting present, lifted a hair so it doesn't flicker.
+    markerCross.position.set(marker.x, marker.y, marker.z).addScaledVector(n, 0.05 - PRESENT_RADIUS);
+    markerCross.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); // the cross faces +z
+    markerFill.color.setHex(marker.delivers ? MARKER_DELIVERS : MARKER_MISS);
   }
 
   return {
@@ -227,18 +389,27 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         const d = Math.hypot(c.x - lastSleigh.x, c.z - lastSleigh.z);
         if (d < best) { best = d; nearest = c; }
       }
-      return { buildings: buildings.count, chimneys: chimneys.count, nearestChimney: nearest, trianglesDrawn: renderer.info.render.triangles, roofs: roofs.count };
+      return {
+        buildings: buildings.count + litBuildings.count, chimneys: chimneys.count, nearestChimney: nearest, trianglesDrawn: renderer.info.render.triangles,
+        roofs: roofs.count, presents: presentMeshes.count, lit: litBuildings.count,
+        smoke: plumes,
+        marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers } : null,
+      };
     },
-    render(sleigh, controls, dt) {
+    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }) {
       lastSleigh = { x: sleigh.x, z: sleigh.z };
       const cx = cellOf(sleigh.x);
       const cz = cellOf(sleigh.z);
-      const key = `${cx},${cz}`;
+      const delivered = cannon?.delivered ?? [];
+      const key = `${cx},${cz},${delivered.length}`; // a new delivery lights its home at once
       if (key !== shownCell) {
-        rebuildCity(cx, cz);
-        rebuildTerrain(cx, cz);
+        rebuildCity(cx, cz, delivered);
+        if (!shownCell.startsWith(`${cx},${cz},`)) rebuildTerrain(cx, cz);
         shownCell = key;
       }
+      drawPresents(cannon?.presents ?? []);
+      drawMarker(marker);
+      drawSmoke(sleigh, air, dt);
 
       // Lean into turns and slides (looks only — not part of the sim).
       let turned = sleigh.heading - lastHeading;
@@ -262,7 +433,7 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       updateSky(stars, camera);
       dome.position.copy(camera.position);
       if (snowOn) {
-        flakes = stepSnow(flakes, dt, camera.position);
+        flakes = stepSnow(flakes, dt, camera.position, air);
         const pos = snowGeo.getAttribute('position') as THREE.BufferAttribute;
         flakes.forEach((f, i) => pos.setXYZ(i, f.x, f.y, f.z));
         pos.needsUpdate = true;

@@ -1,0 +1,322 @@
+# Architecture
+
+How the game works, how a key press becomes sleigh movement on screen, and a
+handover for the next person (or AI session) picking this up.
+
+## How the game works
+
+Three layers, and data only flows one way:
+
+| Layer | Where | Job |
+|---|---|---|
+| Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). Every tuning number lives in `src/sim/config.ts`. |
+| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `step`, then `stepPresents` (both get the wind on old school); state → view + HUD. Also the `window.__game` test hook. |
+| View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
+
+The sim never sees a key or a pixel: it only sees a `Controls` object (eight
+booleans) and an elapsed time. That is why the rules can be tested in Node
+without a browser.
+
+### Which file does what
+
+```mermaid
+flowchart LR
+    IN["Keyboard / mouse"] --> MAIN["src/main.ts<br/>events, held keys,<br/>60 Hz tick(), draw()"]
+    MAIN -->|"controlsFromKeys(held)"| INP["src/sim/input.ts<br/>keys → Controls"]
+    INP -.->|"Controls"| MAIN
+    MAIN -->|"aim(), stickAim(),<br/>step(sleigh, Controls)"| FL["src/sim/flight.ts<br/>aim(), step() → substep()"]
+    CFG["src/sim/config.ts<br/>all the numbers"] -.-> FL
+    FL -.->|"next Sleigh state"| MAIN
+    MAIN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
+    CFG -.-> PR
+    PR -.->|"next Cannon"| MAIN
+    MAIN -->|"state + Controls + Cannon,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>draw only"]
+    VIEW --> PX["canvas"]
+```
+
+## From input to movement, in time order
+
+Two clocks run in `src/main.ts`:
+- **tick**, exactly every 1/60 s (an accumulator in the `requestAnimationFrame` loop): `tick()` → `step()`. Only ticks move the sleigh. A long gap counts as at most 0.25 s (15 ticks), so the game never fast-forwards after a pause.
+- **draw**, once per screen refresh: `draw()` → `blend(prev, sleigh)` → `view.render()` + HUD. Only reads the state.
+
+Keys never act on the event: `keydown` just adds the code to `held` (only
+`GAME_KEYS`, and starts the game if it isn't running). Esc, losing focus, or
+losing the pointer lock pauses; losing focus also clears `held`. The next tick
+reads `held`. The one input that acts on the event is the pointer-locked mouse.
+
+Inputs split by *mechanism*: **steering** (mouse, ← →) moves an aim that the
+nose then chases; **thrusters** (↑ ↓, A D, S / Shift) ease toward a target speed.
+↑ ↓ are lift thrusters — they change altitude, not the nose's pitch.
+
+### Steering: mouse and ← →
+
+```mermaid
+sequenceDiagram
+    actor P as Player
+    participant M as main.ts
+    participant I as input.ts
+    participant F as flight.ts
+    participant V as view.ts
+
+    alt mouse, pointer locked (delta mode)
+        P->>M: mousemove (movementX, movementY)
+        M->>F: aim(sleigh, dx × sensitivity, dy × sensitivity)
+        F-->>M: aim moved now (at most 1 rad from the nose), nose unchanged
+    else mouse, no lock (stick mode)
+        P->>M: mousemove (cursor position)
+        Note over M: stickX, stickY = offset from the centre
+    else ← → keys
+        P->>M: keydown ArrowLeft
+        Note over M: held += ArrowLeft, nothing moves yet
+    end
+
+    loop every tick (1/60 s)
+        opt stick mode
+            M->>F: stickAim(sleigh, stickX, stickY, 1/60 × sensitivity)
+        end
+        M->>I: controlsFromKeys(held)
+        I-->>M: Controls (left / right)
+        M->>F: step(sleigh, controls, 1/60, city)
+        Note over F: substep(): ← → swing the aim at TURN_RATE<br/>nose chases the aim: turn rate ≤ LATERAL_ACCEL ÷ speed<br/>pitch chases the aim's pitch (only the mouse moves it)<br/>then move, ceiling, ground, buildings
+        F-->>M: next Sleigh (heading, pitch, x, y, z)
+    end
+
+    loop every screen refresh
+        M->>V: render(blend(prev, sleigh, t), controls, dt)
+        Note over V: bank into turns and slides, camera eases after the nose (looks only)
+    end
+```
+
+The aim jumps; the nose catches up over the next ticks. That lag is the
+"inertia" in the flight model, and it is why a turn shows up on screen a few
+frames after the input. While crashed, `step` only counts down to recovery,
+but `aim()` still works, so the player picks the direction they recover in.
+
+### Thrusters: ↑ ↓ lift, A D slide, S / Shift boost
+
+```mermaid
+sequenceDiagram
+    actor P as Player
+    participant M as main.ts
+    participant I as input.ts
+    participant F as flight.ts
+
+    P->>M: keydown ArrowUp / KeyA / KeyS
+    Note over M: held += code, nothing moves yet
+
+    loop every tick while the key is held
+        M->>I: controlsFromKeys(held)
+        I-->>M: Controls (up / slideLeft / boost = true)
+        M->>F: step(sleigh, controls, 1/60, city)
+        Note over F: ↑ ↓: lift eases toward ±CLIMB_RATE (THRUSTER_TIME)<br/>A D: slide eases toward ±STRAFE_SPEED (same THRUSTER_TIME)<br/>and adds or removes turning force (SLIDE_TURN_ASSIST)<br/>S / Shift: speed rises toward MAX_SPEED against AIR_DRAG
+        F-->>M: next Sleigh (y / x, z / speed)
+    end
+
+    P->>M: keyup
+    Note over M: held -= code
+
+    loop every tick after release
+        M->>F: step(sleigh, controls with that key false, 1/60, city)
+        Note over F: lift and slide fade to 0 (THRUSTER_TIME)<br/>drag slows speed back toward CRUISE_SPEED, no brakes
+    end
+    Note over M: drawing works as in the steering diagram
+```
+
+Thrusters build up and fade, so a short tap moves the sleigh less than
+`speed × time` would suggest: ↑ for ½ s climbs 2.2 m, not 6 m.
+
+### Presents: Space
+
+```mermaid
+sequenceDiagram
+    actor P as Player
+    participant M as main.ts
+    participant F as flight.ts
+    participant G as presents.ts
+    participant V as view.ts
+
+    P->>M: keydown Space
+    Note over M: held += Space, nothing fires yet
+
+    loop every tick (1/60 s)
+        M->>F: step(sleigh, controls, 1/60, city)
+        F-->>M: next Sleigh (Space changes nothing here)
+        M->>G: stepPresents(cannon, sleigh, controls.fire, 1/60, city)
+        Note over G: 1. move every present: arc for CHUTE_DELAY, then parachute<br/>(fall ≤ CHUTE_FALL_SPEED, sideways speed fades by CHUTE_DRAG)<br/>2. touching ground / wall / rooftop / chimney: stop, rest PRESENT_REST<br/>resting on a home's rooftop: add homeKey(home) to delivered<br/>3. remove: rested out, or resting > PRESENT_RANGE from the sleigh<br/>4. Space held and cooldown over: fire (sleigh velocity + MUZZLE_SPEED<br/>along the nose), cooldown = FIRE_INTERVAL; keep MAX_PRESENTS newest
+        G-->>M: next Cannon (presents, delivered)
+        opt landing-marker helper on (easy)
+            M->>G: predictLanding(sleigh, city, delivered)
+            G-->>M: where a present fired now would rest, and whether it delivers
+        end
+    end
+
+    loop every screen refresh
+        M->>V: render(…, cannon with presents blended between ticks, marker)
+        Note over V: boxes, parachutes, fading trails (look only)<br/>delivered homes glow (cityBoxes marks them lit)<br/>marker cross: gold = would deliver, grey = miss
+    end
+```
+
+Releasing Space resets the cooldown, so a new press fires at once; holding it
+fires every `FIRE_INTERVAL`. A falling present always finishes its fall, even
+out of sight, so a delivery is never lost to distance. `delivered` keeps homes
+by where they stand (`homeKey`), not by object, so it would survive a fixed map.
+
+**Levels** (`src/sim/levels.ts`) choose which *helpers* are shown, and
+`rulesFor()` the one rule a level changes: wind, on old school only. Easy:
+landing marker + glow; hard (default): glow; old school: glow + wind.
+**Wind** (`src/sim/wind.ts`) is a pure function of seed and game time
+(`windAt(seed, t)`; `main.ts` counts ticks), so replays match. `stepPresents`
+takes it (presents drift toward the air's speed under the parachute) and so
+does `step` (only `gustPush()`, the part of a gust over `STRONG_GUST`, moves
+the sleigh). The arc before the parachute is never pushed: diving so the
+present lands within `CHUTE_DELAY` beats the wind, on purpose (the user: diving
+is the old school skill); `presents.test.ts` pins it. The view gets the air's speed for snow drift and chimney smoke. `main.ts` reads `?level=`, else the choice
+remembered from the start-screen buttons (`localStorage`), else hard. The marker
+is `predictLanding()`: the same flight code as a real present, run ahead in the
+same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
+
+## Where to change things
+
+| You want to change… | Edit |
+|---|---|
+| How fast / how sharply the sleigh flies (speeds, turn rate, lift, drag, ceiling, crash angle) | `src/sim/config.ts` — numbers only (constants below) |
+| How it moves (thrust, turning toward the aim, collisions, bounces, crash + recovery) | `src/sim/flight.ts` — `step()` → `substep()`, plus `impact()` / `recover()` |
+| Which key does what | `src/sim/input.ts` — `GAME_KEYS` and `controlsFromKeys()` |
+| Mouse feel (sensitivity, delta vs. stick) | `aim()` / `stickAim()` in `src/sim/flight.ts`; mode switching in `src/main.ts` |
+| How it looks while moving (camera, banking) | `src/render/camera.ts`, `view.render()` in `src/render/view.ts` |
+| How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
+| How presents and delivered homes look (parachute, trail, glow) | `drawPresents()` in `src/render/view.ts`; glow colour in `src/render/cityBoxes.ts` |
+| What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
+| Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
+| Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
+| Tick rate, pause, HUD text | `src/main.ts` |
+
+A movement change normally touches `config.ts` or `flight.ts` and its tests;
+nothing in `src/render/` needs to change for the sleigh to move differently.
+
+The tuning knobs in `src/sim/config.ts`, and the traps:
+- **Climb (↑ ↓):** `CLIMB_RATE` (top lift speed, m/s) and `THRUSTER_TIME` (how
+  fast lift builds up). `THRUSTER_TIME` is shared with the A/D slide
+  thrusters, so changing it changes sliding too. Climbing faster also reaches
+  the ceiling (`CEILING`, 80 m above the ground) sooner; at the ceiling the
+  lift is cut to zero.
+- **Turning:** `TURN_RATE` (how fast ← → swing the aim), `AIM_LEAD` (how far
+  the aim may lead the nose), `TURN_GAIN` / `TURN_ACCEL` (how eagerly the nose
+  follows), `LATERAL_ACCEL` and `SLIDE_TURN_ASSIST` (sideways force), and
+  `MAX_TURN_RATE` (cap). The nose turns at most
+  `(LATERAL_ACCEL ± SLIDE_TURN_ASSIST) ÷ speed`, capped at `MAX_TURN_RATE`
+  (see `substep()`). With today's numbers, at cruise (24 m/s):
+  - no slide: 40 ÷ 24 ≈ 1.67 rad/s — under the 2 rad/s cap, so raise `LATERAL_ACCEL` for tighter turns;
+  - sliding into the turn: (40 + 24) ÷ 24 ≈ 2.67 → capped at 2, so here `MAX_TURN_RATE` is what limits it.
+  So "turn more sharply" can mean several knobs — ask which feel is wanted.
+- **Speed:** `CRUISE_SPEED`, `MAX_SPEED`, `AIR_DRAG`.
+
+A rule that depends on *combinations* (e.g. "turn tighter only while ↑ is
+held") is not a number: it is new logic in `substep()` plus new tests.
+
+## How the movement tests reach the rules
+
+Unit tests skip the browser and both clocks: they call `step()` directly, and
+no frame is ever drawn.
+
+```mermaid
+sequenceDiagram
+    participant U as unit test (Vitest, Node)
+    participant H as hold() in tests/unit/helpers.ts
+    participant F as flight.ts
+
+    U->>H: hold(spawnSleigh(), UP, 0.5)
+    loop 30 times (½ s at 60 Hz)
+        H->>F: step(s, UP, 1/60, EMPTY city)
+        F-->>H: next Sleigh
+    end
+    H-->>U: Sleigh
+    Note over U: expect y ≈ 32.207, worked out on paper<br/>no browser, no canvas, no frame drawn
+```
+
+E2E tests use the real page and real key events, but `?test` freezes the clock:
+nothing moves until the test calls `__game.advance(n)`.
+
+```mermaid
+sequenceDiagram
+    participant E as e2e test (Playwright)
+    participant M as main.ts (page opened with ?test)
+    participant F as flight.ts
+
+    E->>M: keyboard.down(ArrowUp)
+    Note over M: held += ArrowUp, clock frozen, nothing moves
+    E->>M: __game.advance(30)
+    loop 30 ticks
+        M->>F: step(sleigh, controlsFromKeys(held), 1/60, city)
+        F-->>M: next Sleigh
+    end
+    M->>M: draw() once
+    E->>M: __game.state()
+    M-->>E: Sleigh
+    Note over E: expect y ≈ 32.207 and HUD shows ALT 032
+```
+
+Both check the same hand-worked numbers, so the e2e tests prove the whole
+keyboard → `held` → `controlsFromKeys` → `step` chain, and the unit tests pin
+the rules themselves.
+
+## Handover
+
+**Open the game**
+```sh
+npm ci                     # once (or npm install)
+npm run dev                # http://localhost:5173 — click to fly; ?seed=42 for another city
+```
+Live build: https://saaga0h.github.io/6ROF/ (deployed from `main` by CI after all tests pass).
+Useful URL flags: `?test` (frozen clock, drive with `window.__game.advance(n)`),
+`?snow=0`, `?mouse=delta|stick`.
+
+**Run the tests**
+```sh
+npm test                                   # unit (Vitest)
+npx vitest run tests/unit/flight.test.ts   # one file
+npx playwright install chromium            # once, for e2e
+npm run test:e2e                           # e2e (Playwright); builds + serves fresh on :4174
+npm run test:all                           # typecheck + unit + e2e — what CI runs
+```
+
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 313
+unit tests in 19 files, ~3 s; 43 e2e tests in 7 files, ~8 s locally; all green):
+
+| File | Tests | What it pins down |
+|---|---|---|
+| `tests/unit/flight.test.ts` | 26 | spawn, lift, turning toward the aim, ceiling/floor, crash basics |
+| `tests/unit/thrusters.test.ts` | 49 | A/D slides, boost and drag, mouse aim and joystick, speed-limited turning, key mapping |
+| `tests/unit/collision.test.ts` | 33 | bounce vs. crash angles, stun, recovery |
+| `tests/unit/hills-flight.test.ts` | 9 | following the ground over hills |
+| `tests/unit/roofs-collision.test.ts`, `chimney-collision.test.ts` | 11 + 4 | pointed roofs, chimneys |
+| `tests/unit/camera.test.ts` | 5 | chase-camera easing (look only) |
+| `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
+| `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
+| `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
+| `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
+| `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
+| `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
+| `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
+| `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
+| `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
+
+When you change a movement rule: work out the new expected numbers on paper
+first (see AGENTS.md, "Writing tests that can fail"), update the tests, see
+them go red, then change `config.ts` / `flight.ts`. The same hand-worked
+number often appears in several files, unit *and* e2e, and in mirrored forms.
+Grep for every value the changed constant feeds:
+- `CLIMB_RATE` / `THRUSTER_TIME`: the ½ s climb `32.207` and dive `27.793`
+  (`flight.test.ts`, `thrusters.test.ts`, `e2e/flight.spec.ts`); slide distances too for `THRUSTER_TIME`.
+- `LATERAL_ACCEL` / `SLIDE_TURN_ASSIST` / `MAX_TURN_RATE`: the turn-rate
+  formulas `40 / 24`, `(40 + 24) / 48`… and the 2 rad/s cap in
+  `thrusters.test.ts`, plus heading / `HDG` checks in `e2e/flight.spec.ts`.
+
+`grep -rn "32.207\|27.793" tests` finds the climb ones.
+
+**Not covered by tests yet** (known gaps on the input path):
+- `blend()` in `src/main.ts` (smoothing between ticks): `?test` always draws at `t = 1`, so it never runs in tests.
+- Pausing: Esc and losing focus (`blur`) clearing `held` and pausing.
+- `blendPresents()` in `src/main.ts`, for the same reason as `blend()`.
+- How presents and the marker look (parachute, trail, glow, cross), and how smoke and snow drift: checked by eye from screenshots, not by tests.

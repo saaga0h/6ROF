@@ -139,8 +139,8 @@ describe('mouse moves the aim; the nose follows', () => {
     const s = aim(spawnSleigh(), 300, -200);
     expect([s.x, s.y, s.z]).toEqual([0, 30, 0]);
   });
-  it('still aims while crashed, so you choose your respawn direction', () => {
-    const s = aim(at({ crashed: true, respawnIn: 1 }), 100, -100);
+  it('still aims while crashed, so you choose your recovery direction', () => {
+    const s = aim(at({ crashed: true, stunLeft: 1 }), 100, -100);
     expect(s.aimHeading).toBeCloseTo(-0.25);
     expect(s.aimPitch).toBeCloseTo(0.25);
   });
@@ -275,8 +275,8 @@ describe('keyboard mapping (physical keys, so any layout works)', () => {
     expect(controlsFromKeys(new Set(['ShiftLeft']))).toEqual({ ...NO_CONTROLS, boost: true });
     expect(controlsFromKeys(new Set(['ShiftRight']))).toEqual({ ...NO_CONTROLS, boost: true });
   });
-  it('W and other keys do nothing', () => {
-    expect(controlsFromKeys(new Set(['KeyW', 'KeyQ', 'Space', 'Enter']))).toEqual(NO_CONTROLS);
+  it('W and other keys do nothing (Space fires: presents.test.ts)', () => {
+    expect(controlsFromKeys(new Set(['KeyW', 'KeyQ', 'Enter']))).toEqual(NO_CONTROLS);
   });
 });
 

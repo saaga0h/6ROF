@@ -20,6 +20,11 @@
       #start { position: absolute; inset: 0; display: grid; place-items: center; border: 0; background: rgb(5 7 15 / .55); color: #f2c14e; font: inherit; font-size: clamp(18px, 4.5vw, 44px); letter-spacing: .08em; text-shadow: 3px 3px #000; cursor: pointer; }
       #start:focus-visible { outline: 3px solid #f2c14e; outline-offset: -6px; }
       #start[hidden] { display: none; }
+      #levels { position: absolute; bottom: 14%; left: 0; right: 0; display: flex; justify-content: center; gap: 1.5em; pointer-events: none; } /* only the buttons take clicks; the rest still starts the game */
+      #levels[hidden] { display: none; }
+      #levels button { pointer-events: auto; border: 2px solid #f2c14e55; background: rgb(5 7 15 / .7); color: #c8ccd8; font: inherit; font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .08em; padding: .3em .8em; cursor: pointer; }
+      #levels button[aria-pressed="true"] { border-color: #f2c14e; color: #f2c14e; text-shadow: 2px 2px #000; }
+      #levels button:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
       #help { position: absolute; bottom: 2%; width: 100%; text-align: center; font-size: clamp(10px, 1.6vw, 16px); opacity: .7; }
     </style>
     <script type="module" src="/src/main.ts"></script>
@@ -31,7 +36,12 @@
       <div id="keys" aria-hidden="true"></div>
       <div id="banner" hidden>CRASHED!</div>
       <button id="start" type="button">▶ CLICK TO FLY</button>
-      <div id="help">mouse aim · A D slide · S/Shift boost · ↑ ↓ lift · ← → turn · wheel sensitivity · Esc pause</div>
+      <div id="levels" role="group" aria-label="Difficulty">
+        <button type="button" data-level="easy" aria-pressed="false">EASY</button>
+        <button type="button" data-level="hard" aria-pressed="false">HARD</button>
+        <button type="button" data-level="oldschool" aria-pressed="false">OLD SCHOOL</button>
+      </div>
+      <div id="help">mouse aim · A D slide · S/Shift boost · ↑ ↓ lift · ← → turn · Space present · wheel sensitivity · Esc pause</div>
     </div>
   </body>
 </html>

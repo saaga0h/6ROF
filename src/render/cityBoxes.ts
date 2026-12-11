@@ -1,8 +1,10 @@
 // What the view draws for the city around block (cx, cz): one box per
 // building (ground to roof), one per chimney (roof to its top) and one roof
 // prism per pointed roof, exactly as the sim generated them (turned buildings
-// turn about their centre), with a colour from each building kind's family.
+// turn about their centre), with a colour from each building kind's family;
+// homes that got a present glow instead.
 import type { BuildingKind, City } from '../sim/city';
+import { homeKey } from '../sim/presents';
 
 export interface DrawBox {
   minX: number;
@@ -13,6 +15,7 @@ export interface DrawBox {
   top: number;
   kind?: BuildingKind;
   colour: number;
+  lit?: boolean; // a delivered home: drawn in DELIVERED_COLOUR
   angle?: number; // turned about (pivotX, pivotZ)
   pivotX?: number;
   pivotZ?: number;
@@ -41,8 +44,11 @@ const FAMILY: Record<BuildingKind, number[]> = {
 };
 export const CHIMNEY_COLOUR = 0x8a3b2e; // brick
 export const ROOF_COLOURS = [0x4a3236, 0x3e3a44, 0x553a30]; // dark tile and slate
+export const DELIVERED_COLOUR = 0xffc35a; // warm window glow: this home got its present
 
-export function cityBoxes(city: City, cx: number, cz: number, radius: number): { buildings: DrawBox[]; chimneys: DrawBox[]; roofs: DrawRoof[] } {
+export function cityBoxes(
+  city: City, cx: number, cz: number, radius: number, delivered: ReadonlySet<string> = new Set(),
+): { buildings: DrawBox[]; chimneys: DrawBox[]; roofs: DrawRoof[] } {
   const buildings: DrawBox[] = [];
   const chimneys: DrawBox[] = [];
   const roofs: DrawRoof[] = [];
@@ -56,7 +62,8 @@ export function cityBoxes(city: City, cx: number, cz: number, radius: number): {
         const turn = { angle: b.angle ?? 0, pivotX: (b.minX + b.maxX) / 2, pivotZ: (b.minZ + b.maxZ) / 2 };
         buildings.push({
           minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base, top: base + b.height,
-          kind, colour: family[Math.floor(b.shade * family.length) % family.length]!, ...turn,
+          ...(delivered.has(homeKey(b)) ? { lit: true, colour: DELIVERED_COLOUR } : { colour: family[Math.floor(b.shade * family.length) % family.length]! }),
+          kind, ...turn,
         });
         for (const c of b.chimneys ?? []) {
           chimneys.push({ minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, bottom: c.base, top: c.top, colour: CHIMNEY_COLOUR, ...turn });

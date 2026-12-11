@@ -91,14 +91,14 @@ describe('crashing on hills', () => {
     let s = at({ z: -105, y: 6.5 }); // 5 m up the ramp, past its kink
     for (let i = 0; i < 4 * 60 && !s.crashed; i++) s = step(s, NO_CONTROLS, 1 / 60, city);
     expect(s.crashed).toBe(true);
-    s = step(s, NO_CONTROLS, s.respawnIn + 1 / 60, city);
+    s = step(s, NO_CONTROLS, s.stunLeft + 1 / 60, city);
     expect(s.crashed).toBe(false);
     expect(s.y).toBeGreaterThanOrEqual(g(s.x, s.z) + 1.5 - 1e-9);
     fly(s, NO_CONTROLS, 1, city, (f) => expect(f.crashed).toBe(false));
   });
   it('if the recovery spot is blocked, you reappear 30 m above the ground at the intersection', () => {
     const plateau: Ground = () => 20;
-    const stuck = at({ x: 0, y: 10, z: -11, crashed: true, respawnIn: 0.01, hitNx: 0, hitNy: 0, hitNz: 1 });
+    const stuck = at({ x: 0, y: 10, z: -11, crashed: true, stunLeft: 0.01, hitNx: 0, hitNy: 0, hitNz: 1 });
     const s = step(stuck, NO_CONTROLS, 1 / 60, cityWith([WALL], plateau));
     expect(s.crashed).toBe(false);
     expect(s.y).toBe(50);

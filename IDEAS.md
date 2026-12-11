@@ -30,7 +30,7 @@
   Refinement: snow is heavier high up (more of it hits the sleigh), and flying
   low and fast sheds it — so the weight pushes you down into the fun part
   instead of ending the game quickly.
-- **Houses light up** when a delivery succeeds — Santa brings joy, and the dark
+- ~~**Houses light up** when a delivery succeeds~~ — done (Day 7): delivered homes glow, on every level. Santa brings joy, and the dark
   city slowly fills with light.
 - **Cockpit live view:** a corner portrait of Santa's face (or the cat) reacting
   to speed and turns — ears flatten at speed, squash in hard turns.

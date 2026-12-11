@@ -19,14 +19,14 @@ export const EMPTY = cityWith();
 // 10 m deep, 20 m tall block straddling the flight path, its south face at z = -10.
 export const WALL: Building = { minX: -5, maxX: 5, minZ: -20, maxZ: -10, height: 20, shade: 0 };
 
-// Hold controls for `seconds` in 60 fps frames, like the game loop.
-export function hold(s: Sleigh, c: Controls, seconds: number, city = EMPTY, fps = 60): Sleigh {
-  const frames = Math.round(seconds * fps);
-  for (let i = 0; i < frames; i++) s = step(s, c, 1 / fps, city);
+// Hold controls for `seconds`, one step() per tick at `hz` ticks per second (60, like the game loop).
+export function hold(s: Sleigh, c: Controls, seconds: number, city = EMPTY, hz = 60): Sleigh {
+  const ticks = Math.round(seconds * hz);
+  for (let i = 0; i < ticks; i++) s = step(s, c, 1 / hz, city);
   return s;
 }
 // Did it crash at any moment? (Checking only the end state would miss a
-// crash followed by a respawn.)
+// crash followed by a recovery.)
 export function crashesWithin(s: Sleigh, c: Controls, seconds: number, city: City): boolean {
   for (let i = 0; i < Math.round(seconds * 60); i++) if ((s = step(s, c, 1 / 60, city)).crashed) return true;
   return false;

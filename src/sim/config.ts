@@ -80,3 +80,26 @@ export const APARTMENT_CHIMNEY_HEIGHT = 3;
 
 export const SIM_HZ = 60; // fixed simulation rate
 export const MAX_SUBSTEP = 1 / SIM_HZ; // longer steps are split, so nothing tunnels through walls
+
+// Presents (gift cannon at the front, Space): a gentle lob, not a bullet.
+export const GRAVITY = 9.81;
+export const MUZZLE_SPEED = 12; // m/s along the nose, on top of the sleigh's own velocity
+export const MUZZLE_OFFSET = 2; // presents start this far ahead of the sleigh, along the nose
+export const FIRE_INTERVAL = 0.5; // seconds between presents while Space is held
+export const MAX_PRESENTS = 10; // at a time; another one removes the oldest
+export const CHUTE_DELAY = 1.5; // seconds of plain arc before the parachute opens
+export const CHUTE_FALL_SPEED = 4; // m/s: the fastest a present falls under its parachute
+export const CHUTE_DRAG = 1.5; // per second: horizontal speed fades as exp(−CHUTE_DRAG·t)
+export const PRESENT_RADIUS = 0.3; // collision sphere
+export const PRESENT_REST = 2; // seconds a landed present stays before it vanishes
+export const PRESENT_RANGE = 150; // a resting present further than this from the sleigh vanishes at once
+
+// Wind (old school only): base wind plus gusts; see src/sim/wind.ts.
+export const WIND_MIN = 1; // m/s, base wind
+export const WIND_MAX = 5;
+export const WIND_SWING = Math.PI / 4; // the base wind wanders ±45° around its prevailing direction
+export const GUST_EVERY = 12; // seconds: one gust in each such slot
+export const GUST_LENGTH = [2, 4] as const; // seconds
+export const GUST_PEAK = [3, 10] as const; // m/s
+export const GUST_SPREAD = Math.PI / 6; // a gust blows within ±30° of the base wind
+export const STRONG_GUST = 6; // m/s: the part of a gust above this pushes the sleigh

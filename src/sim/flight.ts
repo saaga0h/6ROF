@@ -1,5 +1,6 @@
 import type { Building, City } from './city';
 import { groundNormal } from './terrain';
+import { CALM, gustPush, type Air, type Wind } from './wind';
 import { SUPERBLOCK } from './config';
 import {
   AIM_LEAD, AIR_DRAG, BOUNCE, KNOCK_TIME, CEILING, CELL, CLIMB_RATE, CRASH_ANGLE, CRUISE_SPEED, FLOOR, GROUND_FOLLOW,
@@ -23,7 +24,7 @@ export interface Sleigh {
   lift: number; // lift thruster velocity, m/s (up positive)
   slide: number; // side thruster velocity, m/s (right positive)
   crashed: boolean; // stunned after a crash
-  respawnIn: number; // seconds of stun left
+  stunLeft: number; // seconds of stun left
   hitNx: number; // outward normal of the surface last crashed into
   hitNy: number;
   hitNz: number;
@@ -40,17 +41,18 @@ export interface Controls {
   slideLeft: boolean; // side thrusters
   slideRight: boolean;
   boost: boolean;
+  fire: boolean; // gift cannon (presents.ts); the sleigh itself ignores it
 }
 
 export const NO_CONTROLS: Controls = {
-  up: false, down: false, left: false, right: false, slideLeft: false, slideRight: false, boost: false,
+  up: false, down: false, left: false, right: false, slideLeft: false, slideRight: false, boost: false, fire: false,
 };
 
 // Spawn above a street intersection, which is always free of buildings.
 export function spawnSleigh(): Sleigh {
   return {
     x: 0, y: SPAWN_ALTITUDE, z: 0, heading: 0, pitch: 0, aimHeading: 0, aimPitch: 0,
-    speed: CRUISE_SPEED, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, respawnIn: 0,
+    speed: CRUISE_SPEED, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, stunLeft: 0,
     hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0,
   };
 }
@@ -78,7 +80,7 @@ function nudgeAim(s: Sleigh, dYaw: number, dPitch: number): Sleigh {
 
 // Mouse look: dx/dy are pixels of mouse movement (screen y grows downwards).
 // Moves the aim only; the nose turns toward it in step(). Works while crashed,
-// so the player picks the direction they respawn in.
+// so the player picks the direction they recover in.
 export function aim(s: Sleigh, dx: number, dy: number): Sleigh {
   return nudgeAim(s, -dx * MOUSE_SENSITIVITY, -dy * MOUSE_SENSITIVITY);
 }
@@ -177,6 +179,24 @@ function touches(p: Pick<Sleigh, 'x' | 'y' | 'z'>, s: Solid): boolean {
   return (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2 < SLEIGH_RADIUS * SLEIGH_RADIUS;
 }
 
+// Where a sphere of radius r at p touches a building, its pointed roof or a
+// chimney, if it does: the closest point on it and the outward normal there.
+export function buildingContact(p: Vec, r: number, b: Building): { point: Vec; normal: Vec } | undefined {
+  // Quick reject: everything of a building (turned or not) stays within the
+  // circle around its centre through its corners.
+  const reach = Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + r;
+  if ((p.x - (b.minX + b.maxX) / 2) ** 2 + (p.z - (b.minZ + b.maxZ) / 2) ** 2 > reach * reach) return undefined;
+  for (const solid of solidsOf(b)) {
+    const c = closest(p, solid);
+    const d = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z };
+    const dist = Math.hypot(d.x, d.y, d.z);
+    if (dist >= r) continue;
+    const normal = dist > 1e-9 ? { x: d.x / dist, y: d.y / dist, z: d.z / dist } : { x: 0, y: 1, z: 0 };
+    return { point: c, normal };
+  }
+  return undefined;
+}
+
 // Sphere vs the building and its chimneys.
 export function hitsBuilding(s: Pick<Sleigh, 'x' | 'y' | 'z'>, b: Building): boolean {
   return solidsOf(b).some((solid) => touches(s, solid));
@@ -184,12 +204,14 @@ export function hitsBuilding(s: Pick<Sleigh, 'x' | 'y' | 'z'>, b: Building): boo
 
 // Advance the sleigh by `seconds`. Pure: returns a new Sleigh.
 // Long steps are split into short ones so a big time jump can't skip a wall.
-export function step(sleigh: Sleigh, controls: Controls, seconds: number, city: City): Sleigh {
+// Wind (old school): only a strong gust moves the sleigh, by gustPush().
+export function step(sleigh: Sleigh, controls: Controls, seconds: number, city: City, wind: Wind = CALM): Sleigh {
+  const push = gustPush(wind);
   let s = sleigh;
   let left = seconds;
   while (left > 1e-12) {
     const dt = Math.min(left, MAX_SUBSTEP);
-    s = substep(s, controls, dt, city);
+    s = substep(s, controls, dt, city, push);
     left -= dt;
   }
   return s;
@@ -203,10 +225,10 @@ function chase(rate: number, error: number, maxRate: number, dt: number): number
   return rate + clamp(wanted - rate, -TURN_ACCEL * dt, TURN_ACCEL * dt);
 }
 
-function substep(s: Sleigh, c: Controls, dt: number, city: City): Sleigh {
+function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air): Sleigh {
   if (s.crashed) {
-    const respawnIn = s.respawnIn - dt;
-    return respawnIn > 1e-9 ? { ...s, respawnIn } : recover(s, city); // epsilon: 105 × 1/60 isn't exactly 1.75
+    const stunLeft = s.stunLeft - dt;
+    return stunLeft > 1e-9 ? { ...s, stunLeft } : recover(s, city); // epsilon: 105 × 1/60 isn't exactly 1.75
   }
 
   // Keys swing the aim; the nose chases the aim with limited turn speed.
@@ -246,8 +268,8 @@ function substep(s: Sleigh, c: Controls, dt: number, city: City): Sleigh {
     ...s,
     heading, pitch, yawRate, pitchRate, speed, slide, lift,
     // forward = (-sin, -cos), right = (cos, -sin) in (x, z)
-    x: s.x + (-sin * fwd + cos * side + (s.knockX + knock.x) / 2) * dt,
-    z: s.z + (-cos * fwd - sin * side + (s.knockZ + knock.z) / 2) * dt,
+    x: s.x + (-sin * fwd + cos * side + (s.knockX + knock.x) / 2 + push.x) * dt,
+    z: s.z + (-cos * fwd - sin * side + (s.knockZ + knock.z) / 2 + push.z) * dt,
     y: rawY,
     knockX: knock.x, knockY: knock.y, knockZ: knock.z,
   };
@@ -301,17 +323,17 @@ function substep(s: Sleigh, c: Controls, dt: number, city: City): Sleigh {
   return next;
 }
 
-type Vec = { x: number; y: number; z: number };
+export type Vec = { x: number; y: number; z: number };
 
 // Ground height at (x, z) (0 for a flat test city); the ceiling is CEILING above it.
-function groundAt(city: City, x: number, z: number): number {
+export function groundAt(city: City, x: number, z: number): number {
   return city.ground ? city.ground(x, z) : 0;
 }
 function ceilingAt(city: City, x: number, z: number): number {
   return groundAt(city, x, z) + CEILING;
 }
 
-function velocity(s: Sleigh): Vec {
+export function velocity(s: Sleigh): Vec {
   const fwd = s.speed * Math.cos(s.pitch);
   const [sin, cos] = [Math.sin(s.heading), Math.cos(s.heading)];
   return {
@@ -333,7 +355,7 @@ function impact(s: Sleigh, n: Vec, sinAngle: number, at: Vec & { floor?: number 
     return {
       ...placed,
       crashed: true,
-      respawnIn: STUN_BASE + (STUN_AT_MAX_SPEED * impactSpeed) / MAX_SPEED,
+      stunLeft: STUN_BASE + (STUN_AT_MAX_SPEED * impactSpeed) / MAX_SPEED,
       yawRate: 0, pitchRate: 0, knockX: 0, knockY: 0, knockZ: 0,
       hitNx: n.x, hitNy: n.y, hitNz: n.z,
     };
@@ -391,7 +413,7 @@ function recover(s: Sleigh, city: City): Sleigh {
     ...s,
     heading, pitch, aimHeading: heading, aimPitch: pitch,
     speed: RECOVER_SPEED, yawRate: 0, pitchRate: 0, lift: 0, slide: 0,
-    crashed: false, respawnIn: 0, knockX: 0, knockY: 0, knockZ: 0,
+    crashed: false, stunLeft: 0, knockX: 0, knockY: 0, knockZ: 0,
   };
   // Safety net: if that spot is somehow blocked, go to the nearest intersection.
   return city.buildingsNear(back.x, back.z).some((b) => hitsBuilding(back, b)) ? respawnNear(s, city) : back;
@@ -418,7 +440,7 @@ function respawnNear(s: Sleigh, city: City): Sleigh {
     lift: 0,
     slide: 0,
     crashed: false,
-    respawnIn: 0,
+    stunLeft: 0,
     knockX: 0, knockY: 0, knockZ: 0,
   };
 }

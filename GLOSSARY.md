@@ -1,0 +1,66 @@
+# Glossary
+
+The words we use when we talk about the game: one name per concept. Use them in
+prompts, docs, tests and code comments. If something needs a new word, add it
+here first, then use it.
+
+**Sleigh**: what the player flies. It always moves forward; the mouse and ← →
+steer it, ↑ ↓ lift it, A D slide it sideways and S/Shift boost it.
+- In code: the `Sleigh` state in `src/sim/flight.ts` and the `sleigh` variable in `src/main.ts`.
+- Not: plane, ship or "the player". The **player** is the person at the keyboard: the player aims, the sleigh turns.
+
+**City**: everything the sleigh flies over. It is endless and generated from a
+seed (`?seed=42`). It is made of districts (downtown, residential and old town).
+Downtown and residential districts are grids of blocks and streets. Old town is a
+tangle of alleys. The whole city lies on rolling hills.
+- In code: `City` in `src/sim/city.ts`. Its numbers live in `src/sim/config.ts`.
+- Not: "game world" or "map". "World" only means world coordinates (x east, y up, z south). "Map" is kept for the fixed-map idea in `IDEAS.md`.
+- What appears in the game window is the **view** (`src/render/`). It draws the city but never changes it.
+
+**Rooftop**: the top of a building, which the sleigh can skim over or hit like a
+wall. Offices, apartments and houses have flat rooftops. Old-town townhouses
+have a pointed roof on top, and it is solid up to the ridge.
+- In code: `base + height` is the top of the walls. For a flat building that is the rooftop. For a townhouse, the pointed roof rises above it, by `roof.rise` at the ridge. A building's `roof` field (and `DrawRoof` in the view) is only that pointed roof.
+- Known mismatch: some comments say "roof" for any rooftop, e.g. `city.ts` "roof at base + height", "ground to roof" in `cityBoxes.ts` and "flat roofs" in `README.md`. Read those as rooftop.
+
+**Chimney**: a small solid box standing on a rooftop. A house or townhouse has
+one, an apartment block has a row of 2–4, and offices have none. Clip one and
+the sleigh bounces off or crashes, as it would on a wall.
+- In code: `Chimney` and `Building.chimneys` in `src/sim/city.ts`.
+
+**Present**: a gift fired from the cannon at the sleigh's front with Space. It flies an
+arc for 1.5 s, then floats down under a parachute, stops on whatever it touches,
+rests 2 s and vanishes.
+- In code: `Present` and `stepPresents()` in `src/sim/presents.ts`. All presents in the air, plus the delivered homes, are the `Cannon`.
+- Not: gift, package or projectile. "Gift cannon" is fine for the thing that fires them.
+
+**Delivery**: a present coming to rest on a home's rooftop (a flat rooftop, a
+pointed roof or a chimney top). Homes are houses, townhouses and apartment
+blocks; offices are not. A delivered home stays delivered and glows for the rest
+of the flight. A present on a wall, the street or an office is a miss.
+- In code: `Cannon.delivered`, a list of `homeKey(building)`. The key is where the home stands, so it stays with the house however the city is generated.
+
+**Level**: how much help the player gets: easy, hard (the default) or old school. A
+level turns **helpers** on or off. Helpers today: the landing marker (easy only)
+and the delivered-home glow (every level). Future helpers (sonar, gift/cat radar,
+cockpit view) join the same list. Old school also changes one rule: it has
+**wind**, so it is harder than hard, not just hard without helpers.
+- In code: `Level`, `helpersFor()` and `rulesFor()` in `src/sim/levels.ts`; the marker is `predictLanding()` in `src/sim/presents.ts`.
+- Not: difficulty mode or game mode. "Level" never means a stage or map here.
+
+**Wind**: the air moving over the city, on old school only: a steady **base wind**
+plus short **gusts** on top. Presents drift with it under their parachute; the
+sleigh only feels a **strong gust** (over 6 m/s). There is no wind gauge: the
+falling snow and the chimney **smoke** show it (smoke is on every level and
+stands straight in calm air).
+- In code: `Wind { base, gust }`, `windAt()`, `airOf()` and `gustPush()` in `src/sim/wind.ts`.
+- Not: weather, breeze, draft.
+
+**Tick**: one step of the game rules, exactly 1/60 s. Only ticks move the sleigh.
+A **frame** is one picture drawn in the game window, once per screen refresh.
+Drawing never changes the game.
+- In code: `tick()` → `step(sleigh, controls, TICK, city)` in `src/main.ts`, where `TICK` is 1/60 s.
+- The test hook `window.__game.advance(ticks)` runs that many ticks and then draws one frame.
+- E2e tests hold keys with `holdTicks(page, keys, ticks)`.
+- The unit `hold(sleigh, controls, seconds)` steps once per tick (60 per second unless a test passes another `hz`, to show the result doesn't depend on the rate).
+- "Frame" also means a building's own coordinate frame, used for turned buildings (`flight.ts`, `city.ts`, `oldtown.ts`, `view.ts`). That meaning is unrelated.

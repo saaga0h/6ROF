@@ -1,8 +1,9 @@
 // The view draws exactly what the sim generated: one box per building and
 // one per chimney, in the right place, coloured by building kind.
 import { describe, expect, it } from 'vitest';
-import { cityBoxes } from '../../src/render/cityBoxes';
+import { DELIVERED_COLOUR, cityBoxes } from '../../src/render/cityBoxes';
 import { createCity, districtOf, type Building, type Chimney } from '../../src/sim/city';
+import { homeKey } from '../../src/sim/presents';
 
 describe('what the view draws', () => {
   const city = createCity(1225);
@@ -103,6 +104,29 @@ describe('what the view draws in an old town', () => {
       const b = chimneyOwners[i]!;
       expect(c.angle ?? 0).toBe(b.angle ?? 0);
       expect([c.pivotX, c.pivotZ]).toEqual([(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2]);
+    });
+  });
+});
+
+// Day 7: a home that got a present stays lit in a warm glow for the rest of the flight.
+describe('delivered homes', () => {
+  const city = createCity(1225);
+  const sim: Building[] = [];
+  for (let cz = -5; cz <= 5; cz++) for (let cx = -5; cx <= 5; cx++) sim.push(...city.buildingsInCell(cx, cz));
+  const homes = sim.filter((b) => b.kind !== 'office');
+
+  it('nothing is lit before any delivery', () => {
+    expect(cityBoxes(city, 0, 0, 5).buildings.filter((b) => b.lit)).toHaveLength(0);
+  });
+  it('exactly the delivered homes are lit, in the glow colour', () => {
+    expect(homes.length, 'some homes to deliver to').toBeGreaterThan(2);
+    const delivered = new Set([homeKey(homes[0]!), homeKey(homes[2]!)]);
+    const boxes = cityBoxes(city, 0, 0, 5, delivered).buildings;
+    sim.forEach((b, i) => {
+      const lit = delivered.has(homeKey(b));
+      expect(boxes[i]!.lit ?? false, `building ${i}`).toBe(lit);
+      if (lit) expect(boxes[i]!.colour).toBe(DELIVERED_COLOUR);
+      else expect(boxes[i]!.colour).not.toBe(DELIVERED_COLOUR);
     });
   });
 });

@@ -87,7 +87,7 @@ describe('turned buildings', () => {
 describe('recovery fallback', () => {
   it('a blocked recovery spot sends you to the nearest avenue intersection (every 224 m), 30 m up', () => {
     const block: Building = { minX: 290, maxX: 310, minZ: -340, maxZ: -320, height: 20, shade: 0 };
-    const stuck = at({ x: 300, y: 10, z: -330, crashed: true, respawnIn: 0.01, hitNx: 0, hitNy: 0, hitNz: 1 });
+    const stuck = at({ x: 300, y: 10, z: -330, crashed: true, stunLeft: 0.01, hitNx: 0, hitNy: 0, hitNz: 1 });
     const s = step(stuck, NO_CONTROLS, 1 / 60, cityWith([block]));
     expect([s.x, s.y, s.z, s.crashed]).toEqual([224, 30, -224, false]);
   });

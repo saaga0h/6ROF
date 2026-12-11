@@ -22,7 +22,7 @@ const EAST_WALL: Building = { minX: 5, maxX: 15, minZ: -1000, maxZ: 1000, height
 const eastWall = cityWith([EAST_WALL]);
 const wall = cityWith([WALL]); // south face at z = -10, 20 m tall
 
-// Fly until the first contact (crash or bounce), one frame at a time.
+// Fly until the first contact (crash or bounce), one tick at a time.
 function untilContact(s: Sleigh, c = NO_CONTROLS, city = eastWall, maxSeconds = 5): Sleigh {
   for (let i = 0; i < maxSeconds * 60; i++) {
     const next = step(s, c, 1 / 60, city);
@@ -40,12 +40,12 @@ describe('head-on hits crash, and the faster the longer you are stunned', () => 
   it('straight into a wall at cruise speed: crash, stunned 1.75 s', () => {
     const s = untilContact(at({ y: 10 }), NO_CONTROLS, wall);
     expect(s.crashed).toBe(true);
-    near(s.respawnIn, 1.75, 0.01);
+    near(s.stunLeft, 1.75, 0.01);
   });
   it('straight into a wall at full boost: stunned 3 s', () => {
     const s = untilContact(at({ y: 10, speed: 48 }), BOOST, wall);
     expect(s.crashed).toBe(true);
-    near(s.respawnIn, 3, 0.02);
+    near(s.stunLeft, 3, 0.02);
   });
   it('45° into a wall is still a crash', () => {
     expect(untilContact(towardWall(deg(45))).crashed).toBe(true);
@@ -106,7 +106,7 @@ describe('glancing hits bounce', () => {
 });
 
 describe('bounces are smooth: nothing jumps', () => {
-  // Watch every frame from approach, through the hit, to flying clear.
+  // Watch every tick from approach, through the hit, to flying clear.
   function watch(start: Sleigh, city = eastWall, seconds = 2) {
     let s = start;
     let turn = 0;
@@ -150,7 +150,7 @@ describe('bounces are smooth: nothing jumps', () => {
     expect(contacts(dive, NO_CONTROLS, EMPTY)).toBe(1);
     expect(contacts({ ...dive, speed: 48 }, BOOST, EMPTY)).toBe(1);
   });
-  it('the sleigh never jumps: under a metre per frame', () => {
+  it('the sleigh never jumps: under a metre per tick', () => {
     expect(watch(towardWall(deg(30), { speed: 48 })).move).toBeLessThan(1);
   });
   it('the push away fades: about a third left after 0.3 s, almost nothing after 1.5 s', () => {
@@ -182,7 +182,7 @@ describe('the ground', () => {
   it('nose 40° down: crash, stunned 1.75 s at cruise', () => {
     const s = untilContact(diving(0.7), NO_CONTROLS, EMPTY);
     expect(s.crashed).toBe(true);
-    near(s.respawnIn, 1.75, 0.01);
+    near(s.stunLeft, 1.75, 0.01);
   });
   it('holding ↓ just skims the street: no bounce, no crash', () => {
     let s = at({ y: 10 });
@@ -222,7 +222,7 @@ describe('recovering from a crash', () => {
   });
   it('if the recovery spot is blocked, it goes to the nearest intersection, 30 m up', () => {
     // A stun that ended inside a building (e.g. squeezed into a neighbour in a tight gap).
-    const stuck = at({ x: 0, y: 10, z: -11, crashed: true, respawnIn: 0.01, hitNx: 0, hitNy: 0, hitNz: 1 });
+    const stuck = at({ x: 0, y: 10, z: -11, crashed: true, stunLeft: 0.01, hitNx: 0, hitNy: 0, hitNz: 1 });
     const s = step(stuck, NO_CONTROLS, 1 / 60, wall);
     expect(s.crashed).toBe(false);
     expect(s.x).toBeCloseTo(0); // (rounding gives -0 here; same place)

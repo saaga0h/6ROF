@@ -12,7 +12,7 @@ npm run dev                       # play: http://localhost:5173  (?seed=42 for a
 npm run test:all                  # typecheck + unit + e2e
 ```
 
-**Controls:** mouse aims the nose (Descent-style, pointer lock) · A D slide sideways · S or Shift boost ·
+**Controls:** mouse aims the nose (Descent-style, pointer lock) · A D slide sideways · S or Shift boost · Space fire a present ·
 ↑ ↓ lift · ← → turn · wheel = mouse sensitivity · Esc pause. The sleigh always flies forward.
 If the browser refuses pointer lock, the mouse works as a joystick: cursor offset from the centre sets the turn rate.
 The top-right HUD shows the keys the browser actually received (useful for spotting keyboard ghosting).
@@ -43,6 +43,12 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 
 **Hills** (Day 4, round 2): San Francisco-style hills nearly everywhere (up to 75 m, grades up to ~45%, never cliffs), flat downtown around the start. Buildings stand on the slopes. The ceiling is 80 m above the ground and the HUD altitude is height above the ground. Meeting the ground at under 8° just follows it; steeper bounces (straight up, never sideways) or, over 35°, crashes. Mist stays at a fixed height, so it fills the valleys.
 
+**Presents** (Day 7): Space fires a present from the gift cannon at the front, gently: the sleigh's own velocity plus 12 m/s along the nose. Holding Space fires every 0.5 s, and a new press fires at once (at most 10 in the air). It flies an arc for 1.5 s (about 56 m ahead at cruise) before the parachute opens, then floats down at no more than 4 m/s, trailing a fading line. It stops on whatever it touches, rests 2 s and vanishes. Landing on a home's rooftop or chimney top (houses, townhouses, apartments; not offices) is a **delivery**: that home glows for the rest of the flight. Fly over the blocks, not along the streets, or presents just land in the street.
+
+**Levels** (Day 7, round 2): pick EASY, HARD or OLD SCHOOL on the start or pause screen (remembered; `?level=easy|hard|oldschool` overrides). Levels only change the helpers, never the rules: on **easy** a cross shows where a present fired now would land (about 80 m ahead in level flight), gold if it would deliver and grey if it would miss. Hard (the default) and old school have no marker. Delivered homes glow on every level.
+
+**Wind** (Day 7, round 3): old school only, so it's harder than hard. A base wind of 1–5 m/s wanders slowly (±45°), and every 12 s a gust of 3–10 m/s blows for 2–4 s. Presents drift with the air under their parachute (a steady 3 m/s moves one ~12 m from a 30 m drop); the arc before it isn't pushed, so a dive that lands before the parachute opens beats the wind (on purpose: diving is the old school skill). The sleigh ignores the base wind, but a gust over 6 m/s pushes it by the excess. There is no gauge: the snow and the chimney smoke (on every level, straight up in calm air) show which way it blows.
+
 **Working with AI agents:** see `AGENTS.md` — TDD with user checkpoints, and how to write tests that can fail. Crash stun grows with impact speed: 1.75 s at cruise, 3 s at full boost.
   You recover on the spot at 12 m/s, facing your aim (mirrored off the wall if it points into it).
   On the street only a nose-down dive counts; the ↓ thruster just skims.
@@ -58,19 +64,19 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 
 ## Tests
 
-- **Unit (`tests/unit`, Vitest):** the flight rules, crashes, respawn and city
+- **Unit (`tests/unit`, Vitest):** the flight rules, crashes, recovery and city
   generation, run in Node. Expected values are literal numbers from the rules,
   not recomputed with the code's own formulas.
 - **E2E (`tests/e2e`, Playwright):** the real page in a real browser with real
   key presses. `?test` freezes the game clock and `window.__game.advance(n)` runs
-  exactly `n` frames, so tests are exact and have no sleeps. Includes a
+  exactly `n` ticks, so tests are exact and have no sleeps. Includes a
   "does it actually draw something" check and a determinism (replay) check.
 
 Proving the tests can fail: break a rule on purpose (swap climb/dive, remove the
 ceiling, disable collision…), and at least one test must go red.
 
 Gotchas we hit:
-- A test that only checks the *end* state can miss a crash followed by a respawn.
+- A test that only checks the *end* state can miss a crash followed by a recovery.
 - A reused dev/preview server can make e2e tests check an old build and still
   pass. `reuseExistingServer` is off for that reason.
 

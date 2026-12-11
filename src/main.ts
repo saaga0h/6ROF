@@ -3,7 +3,10 @@ import { createCity } from './sim/city';
 import { SIM_HZ } from './sim/config';
 import { aim, spawnSleigh, step, stickAim, wrapAngle, type Sleigh } from './sim/flight';
 import { GAME_KEYS, controlsFromKeys } from './sim/input';
+import { newCannon, predictLanding, stepPresents, type Cannon, type Landing, type Present } from './sim/presents';
+import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
+import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') ?? 1225);
@@ -20,11 +23,15 @@ const hud = $('#hud');
 const keysHud = $('#keys');
 const banner = $('#banner');
 const startButton = $<HTMLButtonElement>('#start');
+const levelsBox = $('#levels');
 const screen = $('#screen');
 
-const FRAME = 1 / SIM_HZ;
+const TICK = 1 / SIM_HZ;
 let sleigh: Sleigh = spawnSleigh();
 let prev: Sleigh = sleigh; // state one tick ago, for smooth drawing between ticks
+let cannon: Cannon = newCannon(); // the presents in the air and the homes delivered to
+let prevPresents: readonly Present[] = [];
+let simTicks = 0; // ticks since the page opened: the wind's clock
 const held = new Set<string>();
 
 // ---- mouse ----
@@ -40,6 +47,32 @@ const SENS_KEY = 'sleigh-descent.sensitivity';
 let sensitivity = 1.5;
 try { sensitivity = Number(localStorage.getItem(SENS_KEY)) || sensitivity; } catch { /* no storage: default */ }
 
+// ---- difficulty ----
+// A level is a set of helpers (src/sim/levels.ts). ?level= wins, then the
+// choice remembered from the start screen, then hard.
+const LEVEL_KEY = '6rof.level';
+let storedLevel: string | null = null;
+try { storedLevel = localStorage.getItem(LEVEL_KEY); } catch { /* no storage: default */ }
+let level: Level = levelFrom(params.get('level'), storedLevel);
+let marker: Landing | undefined; // where a present fired now would land (landing-marker helper)
+const levelButtons = [...document.querySelectorAll<HTMLButtonElement>('#levels button')];
+function showLevel() {
+  for (const b of levelButtons) b.setAttribute('aria-pressed', String(b.dataset.level === level));
+}
+function updateMarker() {
+  marker = helpersFor(level).landingMarker ? predictLanding(sleigh, city, cannon.delivered) : undefined;
+}
+for (const b of levelButtons) {
+  b.addEventListener('click', () => {
+    level = levelFrom(b.dataset.level ?? null, null);
+    try { localStorage.setItem(LEVEL_KEY, level); } catch { /* fine */ }
+    showLevel();
+    updateMarker();
+  });
+}
+showLevel();
+updateMarker();
+
 // ---- start / pause ----
 // Inside a frame the page only gets keyboard events once it has focus, and
 // pointer lock needs a click. Esc, or losing the pointer lock, pauses.
@@ -48,6 +81,7 @@ let running = testMode;
 function start() {
   running = true;
   startButton.hidden = true;
+  levelsBox.hidden = true;
   window.focus();
   if (forcedMouse) return;
   try {
@@ -60,8 +94,9 @@ function pause() {
   held.clear();
   startButton.textContent = '❚❚ PAUSED · CLICK TO FLY';
   startButton.hidden = false;
+  levelsBox.hidden = false;
 }
-startButton.hidden = testMode;
+startButton.hidden = levelsBox.hidden = testMode;
 startButton.addEventListener('click', start);
 document.addEventListener('pointerlockchange', () => {
   const wasLocked = locked;
@@ -106,10 +141,29 @@ window.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // ---- simulation ----
+// The wind now, where the level has it (old school), else none.
+const windNow = (): Wind | null => (rulesFor(level).wind ? windAt(seed, simTicks * TICK) : null);
+
 function tick() {
   prev = sleigh;
-  if (mouseMode() === 'stick') sleigh = stickAim(sleigh, stickX, stickY, FRAME * sensitivity);
-  sleigh = step(sleigh, controlsFromKeys(held), FRAME, city);
+  if (mouseMode() === 'stick') sleigh = stickAim(sleigh, stickX, stickY, TICK * sensitivity);
+  const controls = controlsFromKeys(held);
+  const wind = windNow() ?? CALM;
+  sleigh = step(sleigh, controls, TICK, city, wind);
+  prevPresents = cannon.presents;
+  cannon = stepPresents(cannon, sleigh, controls.fire, TICK, city, wind);
+  simTicks++;
+  updateMarker();
+}
+
+// Presents too, matched by id (a new one appears where it was fired).
+function blendPresents(a: readonly Present[], b: readonly Present[], t: number): Present[] {
+  if (t >= 1) return [...b];
+  const before = new Map(a.map((p) => [p.id, p]));
+  return b.map((p) => {
+    const q = before.get(p.id);
+    return q ? { ...p, x: q.x + (p.x - q.x) * t, y: q.y + (p.y - q.y) * t, z: q.z + (p.z - q.z) * t } : p;
+  });
 }
 
 // Draw between the last two ticks so motion is smooth on 120/144 Hz screens.
@@ -127,11 +181,12 @@ function blend(a: Sleigh, b: Sleigh, t: number): Sleigh {
 
 const KEY_LABELS: [string, string][] = [
   ['ArrowUp', '▲'], ['ArrowDown', '▼'], ['ArrowLeft', '◀'], ['ArrowRight', '▶'],
-  ['KeyA', 'A'], ['KeyD', 'D'], ['KeyS', 'S'], ['ShiftLeft', '⇧'], ['ShiftRight', '⇧'],
+  ['KeyA', 'A'], ['KeyD', 'D'], ['KeyS', 'S'], ['ShiftLeft', '⇧'], ['ShiftRight', '⇧'], ['Space', '␣'],
 ];
 
 function draw(t: number, dt: number) {
-  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt);
+  const shown = { ...cannon, presents: blendPresents(prevPresents, cannon.presents, t), delivered: helpersFor(level).deliveredGlow ? cannon.delivered : [] };
+  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM));
   const deg = Math.round(((-sleigh.heading * 180) / Math.PI + 360) % 360); // compass: 0 = N, 90 = E
   const speed = sleigh.crashed ? 0 : sleigh.speed;
   const pad = (n: number) => String(Math.round(n)).padStart(3, '0');
@@ -146,7 +201,7 @@ function draw(t: number, dt: number) {
   keysHud.textContent = `${keys || '·'}  MOUSE ${mouseLive} ${mouseMode() === 'delta' ? 'LOCK' : 'STICK'} ×${sensitivity.toFixed(1)}`;
   screen.classList.toggle('stick', running && mouseMode() === 'stick');
   banner.hidden = !sleigh.crashed;
-  if (sleigh.crashed) banner.textContent = `CRASHED! ${sleigh.respawnIn.toFixed(1)}`;
+  if (sleigh.crashed) banner.textContent = `CRASHED! ${sleigh.stunLeft.toFixed(1)}`;
   screen.classList.toggle('crashed', sleigh.crashed);
 }
 
@@ -160,11 +215,11 @@ if (testMode) {
     acc += elapsed;
     last = now;
     if (!running) acc = 0;
-    while (acc >= FRAME) {
+    while (acc >= TICK) {
       tick();
-      acc -= FRAME;
+      acc -= TICK;
     }
-    draw(running ? acc / FRAME : 1, elapsed);
+    draw(running ? acc / TICK : 1, elapsed);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -177,8 +232,11 @@ declare global {
       seed: number;
       testMode: boolean;
       state(): Sleigh;
-      advance(frames: number): Sleigh;
+      advance(ticks: number): Sleigh;
       view(): ViewStats; // what the view is drawing
+      cannon(): Cannon; // presents in the air and homes delivered to (a copy)
+      level(): Level;
+      wind(): Wind | null; // the wind now, or null where the level has none
     };
   }
 }
@@ -187,10 +245,13 @@ window.__game = {
   testMode,
   state: () => ({ ...sleigh }),
   view: () => view.stats(),
-  advance(frames) {
+  level: () => level,
+  wind: () => windNow(),
+  cannon: () => ({ ...cannon, presents: cannon.presents.map((p) => ({ ...p })), delivered: [...cannon.delivered] }),
+  advance(ticks) {
     if (!testMode) throw new Error('advance() needs ?test in the URL');
-    for (let i = 0; i < frames; i++) tick();
-    draw(1, frames * FRAME);
+    for (let i = 0; i < ticks; i++) tick();
+    draw(1, ticks * TICK);
     return { ...sleigh };
   },
 };
