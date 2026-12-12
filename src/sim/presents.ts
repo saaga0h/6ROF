@@ -31,11 +31,19 @@ export interface Present {
 // How a landing went: a new home's chimney top or rooftop, a home that
 // already has its present, or anything else.
 export type Outcome = 'chimney' | 'rooftop' | 'again' | 'miss';
+// The home a present landed on (for the feed's comments, which scale with its size).
+export interface Home {
+  kind: 'house' | 'townhouse' | 'apartment';
+  height: number;
+  storeys?: number; // townhouses
+}
+
 export interface Scored {
   id: number; // the present's
   outcome: Outcome;
   autofire: boolean;
   multiplier: number; // streak bonus it scored with: 1–MAX_STREAK for a delivery, 1 otherwise
+  home?: Home; // the home it landed on (delivery or again); none for a miss
   points: number;
   x: number; // where it landed
   y: number;
@@ -66,6 +74,7 @@ export function homeKey(b: Building): string {
 }
 
 const isHome = (b: Building) => b.kind === 'house' || b.kind === 'townhouse' || b.kind === 'apartment';
+const homeOf = (b: Building): Home => ({ kind: b.kind as Home['kind'], height: b.height, ...(b.storeys ? { storeys: b.storeys } : {}) });
 const UPWARD = 0.5; // a surface facing up more than this (normal.y) is a rooftop, not a wall
 const MAX_MOVE = 0.25; // metres per substep, less than PRESENT_RADIUS: nothing is skipped
 
@@ -92,12 +101,12 @@ export function stepPresents(cannon: Cannon, sleigh: Sleigh, fire: boolean, seco
       if (flown.touched) {
         // Scores once, here, when it lands (oldest first, so the older of two
         // presents landing on one home together is the one that delivers).
-        const { outcome, chimney } = flown.touched;
+        const { outcome, chimney, home } = flown.touched;
         // A new delivery adds to the streak, a miss breaks it, "again" leaves it be.
         if (outcome === 'chimney' || outcome === 'rooftop') [streak, streakClock] = [Math.min(streak + 1, MAX_STREAK), 0];
         else if (outcome === 'miss' && streak > 0) [lostStreak, streak] = [streak, 0];
         const multiplier = outcome === 'chimney' || outcome === 'rooftop' ? Math.min(streak, MAX_STREAK) : 1;
-        scored.push({ id: p.id, outcome, autofire: p.autofire, multiplier, points: pointsFor(outcome, p.autofire) * multiplier, x: next.x, y: next.y, z: next.z });
+        scored.push({ id: p.id, outcome, autofire: p.autofire, multiplier, points: pointsFor(outcome, p.autofire) * multiplier, x: next.x, y: next.y, z: next.z, ...(home ? { home } : {}) });
         if (chimney) continue; // down the chimney: gone at once
       }
     }
@@ -139,7 +148,7 @@ function fireFrom(s: Sleigh, id: number, autofire = false): Present {
 // checked against the ground and the buildings around. Under the parachute the
 // horizontal speed fades toward the air's speed (0 in calm air), so the present
 // drifts with the wind; the arc before it isn't pushed.
-type Touch = { normal: Vec; outcome: Outcome; chimney: boolean }; // chimney: on a chimney top
+type Touch = { normal: Vec; outcome: Outcome; chimney: boolean; home?: Home }; // chimney: on a chimney top
 
 function fly(start: Present, seconds: number, city: City, delivered: string[], air: Air = CALM.base): { present: Present; normal?: Vec; touched?: Touch } {
   const p = { ...start };
@@ -187,9 +196,10 @@ function touchDown(p: Present, city: City, delivered: string[]): Touch | undefin
     const chimney = onTop && hit.chimney;
     if (!onTop || !isHome(b)) return { normal: hit.normal, outcome: 'miss', chimney };
     const key = homeKey(b);
-    if (delivered.includes(key)) return { normal: hit.normal, outcome: 'again', chimney };
+    const home = homeOf(b);
+    if (delivered.includes(key)) return { normal: hit.normal, outcome: 'again', chimney, home };
     delivered.push(key);
-    return { normal: hit.normal, outcome: chimney ? 'chimney' : 'rooftop', chimney };
+    return { normal: hit.normal, outcome: chimney ? 'chimney' : 'rooftop', chimney, home };
   }
   return undefined;
 }

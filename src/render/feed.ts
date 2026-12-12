@@ -1,10 +1,15 @@
 // The score feed: one line per landing, down the right side of the screen like
 // a stream's chat, so you see how a present did while already aiming the next.
-// Misses get cheerful words too: missing is a little game of its own.
+// Misses get cheerful words too: missing is a little game of its own. After
+// each points line, residents' or passers-by's comments trickle in
+// (comments.ts); the feed holds them until their time comes.
 import { MAX_STREAK } from '../sim/config';
+import { commentsFor } from './comments';
 import type { Scored } from '../sim/presents';
 
 export interface FeedEntry {
+  kind: 'score' | 'comment' | 'lost';
+  name?: string; // who commented
   id: number; // the present's
   text: string;
   points: number;
@@ -12,7 +17,7 @@ export interface FeedEntry {
 }
 
 const FEED_LIFE = 6; // seconds a line stays
-const FEED_LINES = 6; // at most this many at once
+const FEED_LINES = 8; // at most this many on screen
 
 const WORDS = {
   chimney: ['Down the chimney!', 'Ho-ho-hole in one!', 'Straight down the flue!', 'Bullseye, Santa style!'],
@@ -30,14 +35,22 @@ export function feedLine(s: Scored): string {
   return `${signed(s.points)} ${words[(s.id - 1) % words.length]}${streak}`;
 }
 
-// Drop lines older than FEED_LIFE, add the new ones at the bottom (then a
-// "streak lost" line if a streak of 2+ just broke), keep the last FEED_LINES.
+// Drop lines older than FEED_LIFE; add each landing's points line and its
+// coming comments, then a "streak lost" line if a streak of 2+ just broke.
 export function updateFeed(feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0): FeedEntry[] {
   return [
     ...feed.filter((e) => now - e.at <= FEED_LIFE),
-    ...scored.map((s) => ({ id: s.id, text: feedLine(s), points: s.points, at: now })),
-    ...(lostStreak >= 2 ? [{ id: 0, text: `Streak of ${lostStreak} lost`, points: 0, at: now }] : []),
-  ].slice(-FEED_LINES);
+    ...scored.flatMap((s): FeedEntry[] => [
+      { kind: 'score', id: s.id, text: feedLine(s), points: s.points, at: now },
+      ...commentsFor(s, now).map((c): FeedEntry => ({ kind: 'comment', id: s.id, name: c.name, text: c.text, points: 0, at: c.at })),
+    ]),
+    ...(lostStreak >= 2 ? [{ kind: 'lost' as const, id: 0, text: `Streak of ${lostStreak} lost`, points: 0, at: now }] : []),
+  ];
+}
+
+// What's on screen: the lines whose time has come, oldest first, the last FEED_LINES.
+export function showFeed(feed: readonly FeedEntry[], now: number): FeedEntry[] {
+  return feed.filter((e) => e.at <= now).sort((a, b) => a.at - b.at).slice(-FEED_LINES);
 }
 
 // The score line: "SCORE 135", plus " ×3" while a streak of 2+ is on (the

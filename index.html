@@ -18,8 +18,10 @@
       #feed { list-style: none; margin: .6em 0 0; padding: 0; display: flex; flex-direction: column; align-items: flex-end; gap: .25em; font-size: clamp(10px, 1.6vw, 16px); }
       #feed li { background: rgb(5 7 15 / .55); padding: .15em .5em; transition: opacity .5s; }
       #feed li.hit { color: #f2c14e; }
-      #feed li.again { color: #c8ccd8; }
+      #feed li.again, #feed li.lost { color: #c8ccd8; }
       #feed li.miss { color: #9fb4ff; }
+      #feed li.comment { font-size: .85em; color: #e8ecff; max-width: 32em; }
+      #feed li.comment .who { color: #8fd3a8; }
       #feed li.old { opacity: .35; }
       #screen.stick { cursor: crosshair; }
       #screen.stick::after { content: ""; position: absolute; left: 45%; top: 45%; width: 10%; height: 10%; border: 1px dashed rgb(242 193 78 / .6); border-radius: 50%; pointer-events: none; }

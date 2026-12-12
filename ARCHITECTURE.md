@@ -203,6 +203,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
 | Feed words, how long lines stay | `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
+| Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
 | Tick rate, pause, HUD text | `src/main.ts` |
@@ -296,8 +297,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 349
-unit tests in 21 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 368
+unit tests in 22 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -309,8 +310,9 @@ unit tests in 21 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
 | `tests/unit/camera.test.ts` | 5 | chase-camera easing (look only) |
 | `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
-| `tests/unit/scoring.test.ts` | 23 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s |
-| `tests/unit/feed.test.ts` | 13 | feed line format and words per kind, 6 s lifetime, 6 lines; streak suffix, "streak lost" line, score text |
+| `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
+| `tests/unit/feed.test.ts` | 14 | feed line format and words per kind, 6 s lifetime, 8 lines on screen, comments shown when due; streak suffix, "streak lost" line, score text |
+| `tests/unit/comments.test.ts` | 15 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |

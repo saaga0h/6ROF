@@ -34,8 +34,9 @@ test('a single press onto the street: −1, in the HUD and the feed', async ({ p
   await advance(page, 7 * 60); // lands on the avenue ~80 m ahead after ~6.2 s
   expect(await score(page)).toBe(-1);
   await expect(page.locator('#score')).toHaveText('SCORE −1');
-  await expect(page.locator('#feed li')).toHaveCount(1);
-  await expect(page.locator('#feed li')).toHaveText(/^−1 /);
+  await expect(page.locator('#feed li.score')).toHaveCount(1); // Day 9: passers-by comment under it
+  await expect(page.locator('#feed li.score')).toHaveText(/^−1 /);
+  await expect(page.locator('#feed li.comment').first()).toContainText('@');
 });
 
 test('holding Space over the street: −1, then −3 for each autofire present', async ({ page }) => {
@@ -63,7 +64,7 @@ test('a real delivery scores +10 or +25, and the feed says so', async ({ page })
   for (let i = 0; i < 90 && !hit; i++) {
     await hold(['Space'], 1);
     await advance(page, 59);
-    const lines = await page.locator('#feed li').allTextContents();
+    const lines = await page.locator('#feed li.score').allTextContents();
     hit = lines.find((l) => l.startsWith('+')) ?? '';
   }
   expect(hit, 'a delivery in the feed').toMatch(/^\+(10|25) /);

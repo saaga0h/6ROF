@@ -6,7 +6,7 @@ import { GAME_KEYS, controlsFromKeys } from './sim/input';
 import { newCannon, predictLanding, stepPresents, type Cannon, type Landing, type Present } from './sim/presents';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
-import { scoreText, updateFeed, type FeedEntry } from './render/feed';
+import { scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -166,13 +166,16 @@ function tick() {
   updateMarker();
 }
 
-// The feed: newest at the bottom, the older half dimmed.
+// The feed: newest at the bottom, lines older than 3 s dimmed. All text
+// comes from the game's own fixed lists.
 function drawFeed() {
   const now = simTicks * TICK;
-  const html = feed
+  const html = showFeed(feed, now)
     .map((e) => {
-      const kind = e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again';
-      return `<li class="${kind}${now - e.at > 3 ? ' old' : ''}">${e.text}</li>`;
+      const old = now - e.at > 3 ? ' old' : '';
+      if (e.kind === 'comment') return `<li class="comment${old}"><span class="who">${e.name}</span> ${e.text}</li>`;
+      const mood = e.kind === 'lost' ? 'lost' : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
+      return `<li class="${mood}${old}">${e.text}</li>`;
     })
     .join('');
   if (html !== shownFeed) feedList.innerHTML = shownFeed = html;

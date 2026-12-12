@@ -14,6 +14,8 @@
 // - A falling present that lands far from the sleigh still scores.
 // - The score can go below zero. It is the same on every level.
 // - `scored` lists only the landings of the latest step (for the feed).
+// - Day 9: a landing on a home says which home (kind, height, storeys), so
+//   the feed's comments can scale with its size; a miss has none.
 // - Streak (Day 8, round 2): deliveries in a row multiply their points: the
 //   1st ×1, the 2nd ×2 … the 5th and every one after ×5. The streak counts up
 //   to 5 and stays there. A miss or a crash breaks it (the next delivery is ×1
@@ -131,6 +133,25 @@ describe('misses', () => {
     const released = play(1, { from: held, sleigh: at({ y: 70 }), fireTicks: 0 }).c;
     const again = play(1, { from: released, sleigh: at({ y: 70 }), fireTicks: 1 }).c;
     expect(again.presents.map((p) => p.autofire)).toEqual([false, true, true, false]);
+  });
+});
+
+describe('which home', () => {
+  it('a rooftop or chimney landing names the home: kind and size', () => {
+    expect(play(ticks(5.5), { city: cityWith([HOME]) }).events[0]!.home).toEqual({ kind: 'house', height: 10 });
+    const block = { ...CHIMNEY_HOME, kind: 'apartment' as const, height: 10 };
+    expect(play(ticks(4), { city: cityWith([block]) }).events[0]!.home).toEqual({ kind: 'apartment', height: 10 });
+  });
+  it('a townhouse says its storeys too; "again" names the home as well', () => {
+    const townhouse: Building = { ...HOME, kind: 'townhouse', storeys: 3, height: 10 };
+    const { events } = play(ticks(6), { city: cityWith([townhouse]), fireTicks: 31 });
+    expect(events.map((e) => [e.outcome, e.home])).toEqual([
+      ['rooftop', { kind: 'townhouse', height: 10, storeys: 3 }], ['again', { kind: 'townhouse', height: 10, storeys: 3 }],
+    ]);
+  });
+  it('a miss names no home', () => {
+    expect(play(ticks(7)).events[0]!.home).toBeUndefined();
+    expect(play(ticks(5), { city: cityWith([{ ...HOME, kind: 'office' }]) }).events[0]!.home).toBeUndefined();
   });
 });
 
