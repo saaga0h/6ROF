@@ -19,13 +19,18 @@
   radar or sonar below could guide you), then do its tasks before time runs
   out. Score comes from how well you do each minigame and how many you
   complete — feeds into the scoring and ranks above.
+- **District orders (score boosters):** optional tasks during a run, e.g.
+  "Elm district wants 5 chimneys in 60 s" or "10 houses, no misses". Making it
+  pays a bonus; failing costs nothing (the heavy snow is what ends a run).
+  Needs districts with names (a fixed seed gives a fixed city).
 - **Gift radar:** HUD showing where to deliver (bearing, distance, above/below).
 - **Cat radar:** a cat in the cockpit whose ears point toward the delivery
   target. At the start, a hint teaches players to watch the cat (fade the hint
   out once they've got it).
 - **Sonar:** delivery targets ping; ping rate, stereo and pitch tell distance,
   direction and height. The cat hears it too.
-- **Snow weight (adversary):** snow falling from the sky piles onto the sleigh,
+- ~~**Snow weight (adversary)**~~ — done (Day 10) as heavy snow: boost and A/D shake it off, the snowfall grows until it wins. The refinement below (heavier high up, low and fast sheds it) isn't in yet.
+  Original note: snow falling from the sky piles onto the sleigh,
   drags it down and finally forces a full stop from the weight.
   Refinement: snow is heavier high up (more of it hits the sleigh), and flying
   low and fast sheds it — so the weight pushes you down into the fun part

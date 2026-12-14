@@ -58,3 +58,8 @@ export function showFeed(feed: readonly FeedEntry[], now: number): FeedEntry[] {
 export function scoreText(score: number, streak: number): string {
   return `SCORE ${signed(score).replace('+', '')}${streak >= 2 ? ` ×${Math.min(streak, MAX_STREAK)}` : ''}`;
 }
+
+// The best score (run.ts), the same way: "BEST n".
+export function bestText(best: number): string {
+  return `BEST ${signed(best).replace('+', '')}`;
+}

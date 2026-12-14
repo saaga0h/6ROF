@@ -68,6 +68,20 @@ stands straight in calm air).
 - In code: `Wind { base, gust }`, `windAt()`, `airOf()` and `gustPush()` in `src/sim/wind.ts`.
 - Not: weather, breeze, draft.
 
+**Snowfall**: how hard it snows. It starts light and keeps growing for the whole
+run, so sooner or later it wins (the Tetris effect). Snow piles on the sleigh
+as its **snow load**, from 0 (none) to 1 (full). The load sinks the sleigh:
+climbing weakens and it drifts down, a little at first and a lot near full.
+Boost and the side thrusters **shake off** snow.
+- In code: `snowfallAt()` in `src/sim/snowfall.ts`; `Sleigh.snowLoad`.
+- Not: weight, ice. The falling flakes in the view are just "snow".
+
+**Run**: one game, from takeoff until the heavy snow brings the sleigh down (the
+**end**). **Fly again** starts a new run: score 0, no presents, a fresh sleigh.
+The **best score** is the highest final score of a run, kept per level.
+- In code: `Run`, `newRun()` and `stepRun()` in `src/sim/run.ts`.
+- Not: game, round, session, restart (as a noun).
+
 **Tick**: one step of the game rules, exactly 1/60 s. Only ticks move the sleigh.
 A **frame** is one picture drawn in the game window, once per screen refresh.
 Drawing never changes the game.

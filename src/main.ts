@@ -1,12 +1,14 @@
 // Wiring: keyboard + mouse -> controls, fixed-step clock -> sim, sim -> view + HUD.
 import { createCity } from './sim/city';
 import { SIM_HZ } from './sim/config';
-import { aim, spawnSleigh, step, stickAim, wrapAngle, type Sleigh } from './sim/flight';
+import { aim, stickAim, wrapAngle, type Sleigh } from './sim/flight';
 import { GAME_KEYS, controlsFromKeys } from './sim/input';
-import { newCannon, predictLanding, stepPresents, type Cannon, type Landing, type Present } from './sim/presents';
+import { predictLanding, type Cannon, type Landing, type Present } from './sim/presents';
+import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
+import { snowfallAt } from './sim/snowfall';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
-import { scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
+import { bestText, scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -23,18 +25,22 @@ const view = createView($<HTMLCanvasElement>('#game'), city, { snow: params.get(
 const hud = $('#hud');
 const keysHud = $('#keys');
 const scoreHud = $('#score');
+const bestHud = $('#best');
 const feedList = $('#feed');
 const banner = $('#banner');
 const startButton = $<HTMLButtonElement>('#start');
 const levelsBox = $('#levels');
+const overBox = $('#over');
+const overScore = $('#over-score');
+const overBest = $('#over-best');
+const againButton = $<HTMLButtonElement>('#again');
+const newRunButton = $<HTMLButtonElement>('#newrun');
 const screen = $('#screen');
 
 const TICK = 1 / SIM_HZ;
-let sleigh: Sleigh = spawnSleigh();
-let prev: Sleigh = sleigh; // state one tick ago, for smooth drawing between ticks
-let cannon: Cannon = newCannon(); // the presents in the air and the homes delivered to
+let run: Run = newRun(); // the sleigh, its presents and the score: all that a new run starts over
+let prev: Sleigh = run.sleigh; // state one tick ago, for smooth drawing between ticks
 let prevPresents: readonly Present[] = [];
-let simTicks = 0; // ticks since the page opened: the wind's (and the feed's) clock
 let feed: FeedEntry[] = []; // the latest landings, for the feed under the score
 let shownFeed = ''; // what the feed list shows now (redrawn only when it changes)
 const held = new Set<string>();
@@ -65,17 +71,35 @@ function showLevel() {
   for (const b of levelButtons) b.setAttribute('aria-pressed', String(b.dataset.level === level));
 }
 function updateMarker() {
-  marker = helpersFor(level).landingMarker ? predictLanding(sleigh, city, cannon.delivered) : undefined;
+  marker = helpersFor(level).landingMarker ? predictLanding(run.sleigh, city, run.cannon.delivered) : undefined;
 }
+// Another level starts a new run, so a score never mixes levels.
 for (const b of levelButtons) {
   b.addEventListener('click', () => {
-    level = levelFrom(b.dataset.level ?? null, null);
+    const picked = levelFrom(b.dataset.level ?? null, null);
+    if (picked === level) return;
+    level = picked;
     try { localStorage.setItem(LEVEL_KEY, level); } catch { /* fine */ }
     showLevel();
-    updateMarker();
+    best = storedBest();
+    showBest();
+    newRunNow();
   });
 }
+
+// ---- best score ----
+// The highest final score of a run, per level, kept in the browser.
+const bestKey = () => `6rof.best.${level}`;
+function storedBest(): number | null {
+  try { return bestFrom(localStorage.getItem(bestKey())); } catch { return null; }
+}
+let best = storedBest();
+function showBest() {
+  bestHud.hidden = best === null;
+  if (best !== null) bestHud.textContent = bestText(best);
+}
 showLevel();
+showBest();
 updateMarker();
 
 // ---- start / pause ----
@@ -85,9 +109,11 @@ updateMarker();
 let running = testMode;
 
 function start() {
+  if (run.over) return; // the end screen's FLY AGAIN starts the next run
   running = true;
   startButton.hidden = true;
   levelsBox.hidden = true;
+  newRunButton.hidden = true;
   window.focus();
   if (forcedMouse) return;
   try {
@@ -101,9 +127,47 @@ function pause() {
   startButton.textContent = '❚❚ PAUSED · CLICK TO FLY';
   startButton.hidden = false;
   levelsBox.hidden = false;
+  newRunButton.hidden = false;
 }
 startButton.hidden = levelsBox.hidden = testMode;
 startButton.addEventListener('click', start);
+
+// ---- runs ----
+// A new run: everything in a Run starts over, and the view's own leftovers
+// (the feed, the blend between ticks) go too. Paused stays paused.
+function newRunNow() {
+  run = newRun();
+  prev = run.sleigh;
+  prevPresents = [];
+  feed = [];
+  overBox.hidden = true;
+  if (!running && !testMode) {
+    startButton.textContent = '▶ CLICK TO FLY';
+    startButton.hidden = levelsBox.hidden = false;
+  }
+  updateMarker();
+  draw(1, 0);
+}
+// The heavy snow won: the final score, the best, and FLY AGAIN.
+function endRun() {
+  running = false;
+  held.clear();
+  const newBest = best === null || run.cannon.score > best;
+  best = bestAfter(best, run.cannon.score);
+  try { localStorage.setItem(bestKey(), String(best)); } catch { /* fine */ }
+  showBest();
+  overScore.textContent = scoreText(run.cannon.score, 0);
+  overBest.textContent = newBest ? 'NEW BEST!' : bestText(best);
+  overBox.hidden = false;
+  newRunButton.hidden = true;
+  levelsBox.hidden = testMode;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+againButton.addEventListener('click', () => {
+  newRunNow();
+  start();
+});
+newRunButton.addEventListener('click', newRunNow);
 document.addEventListener('pointerlockchange', () => {
   const wasLocked = locked;
   locked = document.pointerLockElement === screen;
@@ -115,6 +179,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') return pause();
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
+  if (run.over) return; // the end screen: only FLY AGAIN goes on
   if (!running) start();
   held.add(e.code);
 });
@@ -134,7 +199,7 @@ window.addEventListener('mousemove', (e) => {
   if (dx || dy) lastMouseMove = performance.now();
   if (mouseMode() === 'delta') {
     // Move the aim right away, at the mouse's own rate; the nose follows in tick().
-    sleigh = aim(sleigh, dx * sensitivity, dy * sensitivity);
+    run = { ...run, sleigh: aim(run.sleigh, dx * sensitivity, dy * sensitivity) };
   } else {
     const r = screen.getBoundingClientRect();
     stickX = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
@@ -150,26 +215,24 @@ window.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // ---- simulation ----
-// The wind now, where the level has it (old school), else none.
-const windNow = (): Wind | null => (rulesFor(level).wind ? windAt(seed, simTicks * TICK) : null);
+// The wind now, where the level has it (old school), else none. Its clock is the run's.
+const windNow = (): Wind | null => (rulesFor(level).wind ? windAt(seed, run.time) : null);
 
 function tick() {
-  prev = sleigh;
-  if (mouseMode() === 'stick') sleigh = stickAim(sleigh, stickX, stickY, TICK * sensitivity);
-  const controls = controlsFromKeys(held);
-  const wind = windNow() ?? CALM;
-  sleigh = step(sleigh, controls, TICK, city, wind);
-  prevPresents = cannon.presents;
-  cannon = stepPresents(cannon, sleigh, controls.fire, TICK, city, wind);
-  simTicks++;
-  feed = updateFeed(feed, cannon.scored, simTicks * TICK, cannon.lostStreak);
+  if (run.over) return;
+  prev = run.sleigh;
+  prevPresents = run.cannon.presents;
+  if (mouseMode() === 'stick') run = { ...run, sleigh: stickAim(run.sleigh, stickX, stickY, TICK * sensitivity) };
+  run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM);
+  feed = updateFeed(feed, run.cannon.scored, run.time, run.cannon.lostStreak);
   updateMarker();
+  if (run.over) endRun();
 }
 
 // The feed: newest at the bottom, lines older than 3 s dimmed. All text
 // comes from the game's own fixed lists.
 function drawFeed() {
-  const now = simTicks * TICK;
+  const now = run.time;
   const html = showFeed(feed, now)
     .map((e) => {
       const old = now - e.at > 3 ? ' old' : '';
@@ -210,8 +273,9 @@ const KEY_LABELS: [string, string][] = [
 ];
 
 function draw(t: number, dt: number) {
+  const { sleigh, cannon } = run;
   const shown = { ...cannon, presents: blendPresents(prevPresents, cannon.presents, t), delivered: helpersFor(level).deliveredGlow ? cannon.delivered : [] };
-  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM));
+  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), snowfallAt(run.time));
   const deg = Math.round(((-sleigh.heading * 180) / Math.PI + 360) % 360); // compass: 0 = N, 90 = E
   const speed = sleigh.crashed ? 0 : sleigh.speed;
   const pad = (n: number) => String(Math.round(n)).padStart(3, '0');
@@ -264,21 +328,23 @@ declare global {
       cannon(): Cannon; // presents in the air and homes delivered to (a copy)
       level(): Level;
       wind(): Wind | null; // the wind now, or null where the level has none
+      over(): boolean; // the heavy snow ended the run
     };
   }
 }
 window.__game = {
   seed,
   testMode,
-  state: () => ({ ...sleigh }),
+  state: () => ({ ...run.sleigh }),
   view: () => view.stats(),
   level: () => level,
   wind: () => windNow(),
-  cannon: () => ({ ...cannon, presents: cannon.presents.map((p) => ({ ...p })), delivered: [...cannon.delivered] }),
+  over: () => run.over,
+  cannon: () => ({ ...run.cannon, presents: run.cannon.presents.map((p) => ({ ...p })), delivered: [...run.cannon.delivered] }),
   advance(ticks) {
     if (!testMode) throw new Error('advance() needs ?test in the URL');
     for (let i = 0; i < ticks; i++) tick();
     draw(1, ticks * TICK);
-    return { ...sleigh };
+    return { ...run.sleigh };
   },
 };

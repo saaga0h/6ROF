@@ -12,7 +12,7 @@ describe('starting position', () => {
     expect(spawnSleigh()).toEqual({
       x: 0, y: 30, z: 0, heading: 0, pitch: 0, aimHeading: 0, aimPitch: 0,
       speed: 24, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, stunLeft: 0,
-      hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0,
+      hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0, snowLoad: 0,
     });
   });
 });

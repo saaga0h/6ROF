@@ -111,3 +111,12 @@ export const GUST_LENGTH = [2, 4] as const; // seconds
 export const GUST_PEAK = [3, 10] as const; // m/s
 export const GUST_SPREAD = Math.PI / 6; // a gust blows within ±30° of the base wind
 export const STRONG_GUST = 6; // m/s: the part of a gust above this pushes the sleigh
+
+// Heavy snow (Day 10): the snowfall grows all run long; see src/sim/snowfall.ts.
+// Load is 0 (none) to 1 (full). Doing nothing, the load is full at 2 minutes:
+// 120 s · START + 120² / 2 · GROWTH = 0.25 + 0.75.
+export const SNOWFALL_START = 1 / 480; // load per second at the start of a run
+export const SNOWFALL_GROWTH = 0.75 / 7200; // load per second, more every second
+export const SNOW_SINK = 10; // m/s of sinking at a full load (× load²: light snow is barely felt)
+export const BOOST_SHAKE = 0.02; // load per second shaken off while boosting
+export const SLIDE_SHAKE = 0.00038; // load shaken off per m/s change of the side thrusters

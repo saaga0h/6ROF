@@ -9,8 +9,8 @@ Three layers, and data only flows one way:
 
 | Layer | Where | Job |
 |---|---|---|
-| Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). Every tuning number lives in `src/sim/config.ts`. |
-| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `step`, then `stepPresents` (both get the wind on old school); state → view + HUD. Also the `window.__game` test hook. |
+| Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them in the snowfall of that clock and ends the run when the snow wins; `newRun()` starts over. Every tuning number lives in `src/sim/config.ts`. |
+| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. |
 | View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
 The sim never sees a key or a pixel: it only sees a `Controls` object (eight
@@ -24,13 +24,15 @@ flowchart LR
     IN["Keyboard / mouse"] --> MAIN["src/main.ts<br/>events, held keys,<br/>60 Hz tick(), draw()"]
     MAIN -->|"controlsFromKeys(held)"| INP["src/sim/input.ts<br/>keys → Controls"]
     INP -.->|"Controls"| MAIN
-    MAIN -->|"aim(), stickAim(),<br/>step(sleigh, Controls)"| FL["src/sim/flight.ts<br/>aim(), step() → substep()"]
+    MAIN -->|"aim(), stickAim()"| FL["src/sim/flight.ts<br/>aim(), step() → substep()"]
+    MAIN -->|"stepRun(run, Controls)"| RUN["src/sim/run.ts<br/>Run: sleigh, cannon, clock;<br/>the end; newRun()"]
+    RUN -->|"step(sleigh, Controls,<br/>snowfallAt(clock))"| FL
+    SN["src/sim/snowfall.ts<br/>snowfall, load, shaking off"] -.-> FL
     CFG["src/sim/config.ts<br/>all the numbers"] -.-> FL
-    FL -.->|"next Sleigh state"| MAIN
-    MAIN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
+    RUN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
     CFG -.-> PR
-    PR -.->|"next Cannon"| MAIN
-    MAIN -->|"state + Controls + Cannon,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>draw only"]
+    RUN -.->|"next Run"| MAIN
+    MAIN -->|"state + Controls + Cannon + snowfall,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>draw only"]
     VIEW --> PX["canvas"]
 ```
 
@@ -206,6 +208,9 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
+| Heavy snow: how fast it grows, how much the load sinks the sleigh, what shakes it off | `src/sim/snowfall.ts`, numbers in `config.ts` (`SNOWFALL_*`, `SNOW_SINK`, `*_SHAKE`); the load in `substep()` in `flight.ts` |
+| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()`), layout in `index.html` (`#over`, `#best`, `#newrun`) |
+| How the snow looks (flakes per snowfall, the pile on the sleigh) | `flakesFor` and the `snow` part of `makeSleigh()` in `src/render/view.ts` |
 | Tick rate, pause, HUD text | `src/main.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
@@ -297,8 +302,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-11 run: 368
-unit tests in 22 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-14 run: 397
+unit tests in 24 files, ~3 s; 56 e2e tests in 10 files, ~11 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -313,6 +318,8 @@ unit tests in 22 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
 | `tests/unit/feed.test.ts` | 14 | feed line format and words per kind, 6 s lifetime, 8 lines on screen, comments shown when due; streak suffix, "streak lost" line, score text |
 | `tests/unit/comments.test.ts` | 15 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles |
+| `tests/unit/snowfall.test.ts` | 14 | the snow load: builds at the snowfall, 0–1, kept through a crash; sinking (light barely felt, full can't climb); shaking off with boost and A/D (push, release, switch) |
+| `tests/unit/run.test.ts` | 15 | a new run, a tick of the run, snowfall growing, the end (full + down), nothing moves after; pacing (idle ~2 min, steady ~4, frantic < 10); best score |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
@@ -321,6 +328,7 @@ unit tests in 22 files, ~3 s; 50 e2e tests in 9 files, ~9 s locally; all green):
 | `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 3 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return |
+| `tests/e2e/restart.spec.ts` | 6 | the snow ends a run: end screen, frozen; FLY AGAIN without a reload; best score across runs, reloads and levels; NEW RUN and level change mid-run; thicker snowfall, snow on the sleigh |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 
 When you change a movement rule: work out the new expected numbers on paper

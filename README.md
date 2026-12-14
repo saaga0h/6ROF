@@ -51,6 +51,10 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 
 **Wind** (Day 7, round 3): old school only, so it's harder than hard. A base wind of 1–5 m/s wanders slowly (±45°), and every 12 s a gust of 3–10 m/s blows for 2–4 s. Presents drift with the air under their parachute (a steady 3 m/s moves one ~12 m from a 30 m drop); the arc before it isn't pushed, so a dive that lands before the parachute opens beats the wind (on purpose: diving is the old school skill). The sleigh ignores the base wind, but a gust over 6 m/s pushes it by the excess. There is no gauge: the snow and the chimney smoke (on every level, straight up in calm air) show which way it blows.
 
+**Heavy snow** (Day 10): how a run ends. It snows harder and harder, and the snow piles on the sleigh: a little sinks it a little, a lot makes climbing hard, and a full load brings it down to the street — the end of the run (THE SNOW WON). You can shake snow off: boost shakes it off while held, and every A/D push flicks off a chunk (switching left↔right twice as much). But the snowfall never stops growing, so in the end the snow always wins: doing nothing it's over in about 2 minutes, steady shaking stretches it to about 4, and frantic shaking a bit more. The snow you see falling gets thicker as the run goes on, and the load piles up on the sleigh, so there is no gauge.
+
+**Runs** (Day 10): the end screen shows the final score and **FLY AGAIN**, which starts a new run without reloading (score 0, no presents, a fresh sleigh). Mid-run, the pause screen has **NEW RUN**, and picking another level starts a new run too, so a score never mixes levels. The **best score** shows under the score, per level, and stays across runs and reloads (kept in the browser).
+
 **Working with AI agents:** see `AGENTS.md` — TDD with user checkpoints, and how to write tests that can fail. Crash stun grows with impact speed: 1.75 s at cruise, 3 s at full boost.
   You recover on the spot at 12 m/s, facing your aim (mirrored off the wall if it points into it).
   On the street only a nose-down dive counts; the ↓ thruster just skims.

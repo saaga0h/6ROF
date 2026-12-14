@@ -45,13 +45,16 @@ export interface ViewStats {
   lit: number; // delivered homes glowing in view
   marker: { x: number; y: number; z: number; delivers: boolean } | null; // landing marker, if shown
   smoke: number; // chimney smoke plumes drawn
+  flakes: number; // snowflakes drawn: more as the snowfall grows
+  sleighSnow: number; // the snow load shown piled on the sleigh, 0–1
 }
 
 export interface View {
   // dt: seconds since the last render, for smoothing (camera lag, banking).
   // marker: where a present fired now would land (only when that helper is on).
   // air: how the air moves (wind, old school): snow and chimney smoke drift with it.
-  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air): void;
+  // snowfall: how hard it snows (load per second, snowfall.ts): more flakes.
+  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air, snowfall?: number): void;
   stats(): ViewStats; // what is being drawn (for tests)
 }
 
@@ -156,6 +159,7 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   let lastSleigh = { x: 0, z: 0 };
 
   const sleighMesh = makeSleigh();
+  const sleighSnow = sleighMesh.getObjectByName('snow')!;
   scene.add(sleighMesh);
 
   // Sky: a dome that glows with mist at the horizon and darkens upward,
@@ -164,9 +168,14 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   const stars = createSky(createStars(city.seed, STAR_COUNT));
   scene.add(dome, stars);
 
-  // Snow: flakes hang in the world around the camera.
+  // Snow: flakes hang in the world around the camera. As the snowfall grows
+  // more of them are drawn: from ~380 at takeoff to all MAX_FLAKES at ~4 minutes.
   const snowOn = options.snow !== false;
-  let flakes: Flake[] = snowOn ? createSnow(city.seed, SNOW_COUNT, { x: 0, y: 33.5, z: 10 }) : [];
+  const MAX_FLAKES = 4 * SNOW_COUNT;
+  const flakesFor = (snowfall: number) => (snowOn ? Math.min(MAX_FLAKES, Math.round(SNOW_COUNT * (0.5 + snowfall / 0.008))) : 0);
+  let flakes: Flake[] = snowOn ? createSnow(city.seed, MAX_FLAKES, { x: 0, y: 33.5, z: 10 }) : [];
+  let shownFlakes = 0;
+  let shownLoad = 0;
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(flakes.length * 3), 3));
   const snow = new THREE.Points(snowGeo, createSnowMaterial()); // pixel-art ✱ flakes
@@ -393,10 +402,12 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         buildings: buildings.count + litBuildings.count, chimneys: chimneys.count, nearestChimney: nearest, trianglesDrawn: renderer.info.render.triangles,
         roofs: roofs.count, presents: presentMeshes.count, lit: litBuildings.count,
         smoke: plumes,
+        flakes: shownFlakes,
+        sleighSnow: shownLoad,
         marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers } : null,
       };
     },
-    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }) {
+    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }, snowfall = 0) {
       lastSleigh = { x: sleigh.x, z: sleigh.z };
       const cx = cellOf(sleigh.x);
       const cz = cellOf(sleigh.z);
@@ -421,6 +432,10 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       bank += (targetBank - bank) * (1 - Math.exp(-dt / 0.15)); // eases in, crash roll too
       sleighMesh.position.set(sleigh.x, sleigh.y, sleigh.z);
       sleighMesh.rotation.set(sleigh.pitch, sleigh.heading, bank, 'YXZ');
+      // The snow load piles up on the sleigh, up to a metre at full.
+      shownLoad = sleigh.snowLoad;
+      sleighSnow.visible = shownLoad > 0.005;
+      sleighSnow.scale.y = Math.max(shownLoad, 0.005);
 
       // Chase camera: behind and a little above, its direction easing after the
       // nose so bounces and hard turns don't jerk the view. Position stays on
@@ -433,6 +448,8 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       updateSky(stars, camera);
       dome.position.copy(camera.position);
       if (snowOn) {
+        shownFlakes = flakesFor(snowfall);
+        snowGeo.setDrawRange(0, shownFlakes);
         flakes = stepSnow(flakes, dt, camera.position, air);
         const pos = snowGeo.getAttribute('position') as THREE.BufferAttribute;
         flakes.forEach((f, i) => pos.setXYZ(i, f.x, f.y, f.z));
@@ -488,6 +505,11 @@ function makeSleigh(): THREE.Group {
   part(new THREE.BoxGeometry(0.15, 0.15, 3.2), gold, -0.7, -0.55, -0.1); // runners
   part(new THREE.BoxGeometry(0.15, 0.15, 3.2), gold, 0.7, -0.55, -0.1);
   part(new THREE.IcosahedronGeometry(0.75, 0), sack, 0, 0.7, 0.6); // presents sack
+  // Snow piled on top (the snow load): a 1 m drift, scaled by the load in render().
+  const drift = new THREE.BoxGeometry(1.7, 1, 2.6).translate(0, 0.5, 0);
+  const snow = part(drift, new THREE.MeshLambertMaterial({ color: 0xf4f7ff, flatShading: true }), 0, 0.35, 0);
+  snow.name = 'snow';
+  snow.visible = false;
   g.rotation.order = 'YXZ';
   return g;
 }
