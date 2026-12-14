@@ -67,6 +67,7 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(RENDER_WIDTH, RENDER_HEIGHT, false);
+  renderer.localClippingEnabled = true; // the snow coat on the sack (makeSleigh)
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY);
@@ -160,6 +161,7 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
 
   const sleighMesh = makeSleigh();
   const snowPile = sleighMesh.userData.snow as SnowHeap[];
+  const snowCoat = sleighMesh.userData.coat as SnowCoat;
   scene.add(sleighMesh);
 
   // Sky: a dome that glows with mist at the horizon and darkens upward,
@@ -434,7 +436,9 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       sleighMesh.rotation.set(sleigh.pitch, sleigh.heading, bank, 'YXZ');
       // The snow load piles up on the sleigh (see makeSleigh): dusting, heaps, then a snowsleigh.
       shownLoad = sleigh.snowLoad;
+      sleighMesh.updateMatrixWorld();
       pileSnow(snowPile, shownLoad);
+      coatSnow(snowCoat, sleighMesh, shownLoad);
 
       // Chase camera: behind and a little above, its direction easing after the
       // nose so bounces and hard turns don't jerk the view. Position stays on
@@ -504,11 +508,12 @@ function makeSleigh(): THREE.Group {
   part(new THREE.BoxGeometry(0.15, 0.15, 3.2), gold, -0.7, -0.55, -0.1); // runners
   part(new THREE.BoxGeometry(0.15, 0.15, 3.2), gold, 0.7, -0.55, -0.1);
   part(new THREE.IcosahedronGeometry(0.75, 0), sack, 0, 0.7, 0.6); // presents sack
-  // Snow piled on (the snow load), in stages as the load grows: a dusting on
-  // the seat, a cap over the sack with a pyramid on top, a mound in the seat,
-  // then one big dome over everything with its own peak: a snowsleigh, only
-  // the runners poking out. Each heap grows out of the sleigh between its two
-  // loads (pileSnow, in render()). Soft shadows: snow, not ice.
+  // Snow piled on (the snow load), in stages from the top down: first a coat
+  // on the presents sack, creeping down from its top; a pyramid on the
+  // presents; then the seat gets a dusting and a mound; then one big dome
+  // over everything with its own peak: a snowsleigh, only the runners poking
+  // out. Each heap grows out of the sleigh between its two loads (pileSnow,
+  // in render()). Soft shadows: snow, not ice.
   const white = new THREE.MeshLambertMaterial({ color: 0xf4f7ff, emissive: 0x2c3444, flatShading: true });
   const heap = (geo: THREE.BufferGeometry, at: [number, number, number], size: [number, number, number], from: number, to: number, layer = false): SnowHeap => {
     const mesh = part(lumpy(geo), white, ...at);
@@ -518,11 +523,17 @@ function makeSleigh(): THREE.Group {
   const blob = () => new THREE.IcosahedronGeometry(1, 2);
   const dome = () => new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2); // open at the bottom
   const peak = () => new THREE.ConeGeometry(1, 1, 8, 3).translate(0, 0.5, 0);
+  // The coat: the sack's own shape, a little bigger, cut off below a height
+  // that moves down the sack as the load grows (a clipping plane, coatSnow()).
+  const cut = new THREE.Plane();
+  const coatMaterial = new THREE.MeshLambertMaterial({ color: 0xf4f7ff, emissive: 0x2c3444, flatShading: true, clippingPlanes: [cut] });
+  const coat = part(new THREE.IcosahedronGeometry(0.75 * 1.08, 0), coatMaterial, 0, 0.7, 0.6);
+  coat.visible = false;
+  g.userData.coat = { mesh: coat, cut, top: 0.7 + 0.81, bottom: 0.25, from: 0, to: 0.3 } satisfies SnowCoat;
   g.userData.snow = [
-    heap(blob(), [0, 0.35, 0.1], [0.84, 0.12, 1.24], 0, 0.2, true), // dusting on the seat
-    heap(dome(), [0, 1.0, 0.6], [0.74, 0.55, 0.74], 0.05, 0.4, true), // cap over the sack
-    heap(peak(), [0, 1.4, 0.6], [0.6, 0.55, 0.6], 0.2, 0.5), // pyramid on the presents
-    heap(blob(), [0, 0.45, -0.45], [0.78, 0.45, 0.7], 0.2, 0.6), // mound in the seat
+    heap(peak(), [0, 1.4, 0.6], [0.6, 0.55, 0.6], 0.1, 0.45), // pyramid on the presents
+    heap(blob(), [0, 0.35, 0.1], [0.84, 0.12, 1.24], 0.2, 0.4, true), // dusting on the seat
+    heap(blob(), [0, 0.45, -0.45], [0.78, 0.45, 0.7], 0.3, 0.6), // mound in the seat
     heap(dome(), [0, -0.5, 0.05], [1.25, 2.15, 1.8], 0.5, 0.95), // the snowsleigh
     heap(peak(), [0, 1.45, 0.3], [0.9, 0.65, 0.9], 0.75, 1), // its peak
   ] satisfies SnowHeap[];
@@ -547,6 +558,25 @@ function pileSnow(heaps: SnowHeap[], load: number) {
     h.mesh.visible = grown > 0.01;
     h.mesh.scale.set(h.size[0] * wide, h.size[1] * grown, h.size[2] * wide);
   }
+}
+
+interface SnowCoat {
+  mesh: THREE.Mesh;
+  cut: THREE.Plane; // the coat shows above it
+  top: number; // the cut's height in the sleigh (y) at load `from`: nothing shows
+  bottom: number; // and at load `to`: the whole sack is coated
+  from: number;
+  to: number;
+}
+
+// Move the coat's cut down the sack as the load grows. The plane is in world
+// space, so it follows the sleigh's tilt: "up" is the sleigh's own up.
+function coatSnow(c: SnowCoat, sleigh: THREE.Object3D, load: number) {
+  const grown = Math.min(1, Math.max(0, (load - c.from) / (c.to - c.from)));
+  c.mesh.visible = grown > 0.01;
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(sleigh.quaternion);
+  const at = sleigh.localToWorld(new THREE.Vector3(0, c.top + (c.bottom - c.top) * grown, 0));
+  c.cut.setFromNormalAndCoplanarPoint(up, at);
 }
 
 // Make a shape lumpy like piled snow: every vertex pushed out or in a little,
