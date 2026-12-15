@@ -8,11 +8,11 @@ import { NO_CONTROLS, spawnSleigh, step, wrapAngle } from '../../src/sim/flight'
 import { DOWN, EMPTY, LEFT, UP, WALL, at, cityWith, crashesWithin, hold, near } from './helpers';
 
 describe('starting position', () => {
-  it('spawns at the origin intersection, 30 m up, level, facing north at cruise speed', () => {
+  it('spawns at the origin intersection, 30 m up, level, facing north at cruise speed, warm and fuelled', () => {
     expect(spawnSleigh()).toEqual({
       x: 0, y: 30, z: 0, heading: 0, pitch: 0, aimHeading: 0, aimPitch: 0,
       speed: 24, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, stunLeft: 0,
-      hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0, snowLoad: 0,
+      hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0, heat: 1, fuel: 100,
     });
   });
 });
@@ -110,8 +110,9 @@ describe('stays inside the flight envelope', () => {
     near(hold(top, DOWN, 0.5).y, 77.793, 0.05);
   });
   it('one huge time step cannot push it past the floor or ceiling', () => {
-    expect(step(spawnSleigh(), UP, 100, EMPTY).y).toBe(80);
-    expect(step(spawnSleigh(), DOWN, 100, EMPTY).y).toBe(1.5);
+    // 10 s, not 100: the engine would cool and stall in 100 s (Day 11).
+    expect(step(spawnSleigh(), UP, 10, EMPTY).y).toBe(80);
+    expect(step(spawnSleigh(), DOWN, 10, EMPTY).y).toBe(1.5);
   });
 });
 

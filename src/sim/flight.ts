@@ -1,10 +1,10 @@
 import type { Building, City } from './city';
 import { groundNormal } from './terrain';
 import { CALM, gustPush, type Air, type Wind } from './wind';
-import { loadedClimb, loadAfter } from './snowfall';
+import { boosting, enginePower, fuelAfter, heatAfter, poweredClimb } from './engine';
 import { SUPERBLOCK } from './config';
 import {
-  AIM_LEAD, AIR_DRAG, BOUNCE, KNOCK_TIME, CEILING, CELL, CLIMB_RATE, CRASH_ANGLE, CRUISE_SPEED, FLOOR, GROUND_FOLLOW,
+  AIM_LEAD, AIR_DRAG, BOUNCE, KNOCK_TIME, CEILING, CELL, CLIMB_RATE, CRASH_ANGLE, CRUISE_SPEED, FLOOR, FUEL_TANK, GLIDE_SPEED, GROUND_FOLLOW,
   LATERAL_ACCEL, MAX_PITCH, MAX_PITCH_RATE, MAX_SPEED, MAX_SUBSTEP, MAX_TURN_RATE, MOUSE_SENSITIVITY,
   RECOVER_SPEED, SCRAPE_LOSS, SLEIGH_RADIUS, SLIDE_TURN_ASSIST, SPAWN_ALTITUDE, STICK_DEADZONE,
   STICK_PITCH_RATE, STICK_YAW_RATE, STRAFE_SPEED, STUN_AT_MAX_SPEED, STUN_BASE, THRUSTER_TIME,
@@ -32,7 +32,8 @@ export interface Sleigh {
   knockX: number; // push away from the last surface bounced off, m/s; fades out
   knockY: number;
   knockZ: number;
-  snowLoad: number; // snow piled on the sleigh, 0 (none) to 1 (full): it sinks the sleigh (snowfall.ts)
+  heat: number; // engine heat, 1 (warm) to 0 (cold: stalled); engine.ts
+  fuel: number; // FUEL_TANK (full) to 0 (empty); boost burns it
 }
 
 export interface Controls {
@@ -55,7 +56,7 @@ export function spawnSleigh(): Sleigh {
   return {
     x: 0, y: SPAWN_ALTITUDE, z: 0, heading: 0, pitch: 0, aimHeading: 0, aimPitch: 0,
     speed: CRUISE_SPEED, yawRate: 0, pitchRate: 0, lift: 0, slide: 0, crashed: false, stunLeft: 0,
-    hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0, snowLoad: 0,
+    hitNx: 0, hitNy: 1, hitNz: 0, knockX: 0, knockY: 0, knockZ: 0, heat: 1, fuel: FUEL_TANK,
   };
 }
 
@@ -210,13 +211,13 @@ export function hitsBuilding(s: Pick<Sleigh, 'x' | 'y' | 'z'>, b: Building): boo
 // Long steps are split into short ones so a big time jump can't skip a wall.
 // Wind (old school): only a strong gust moves the sleigh, by gustPush().
 // Snowfall: snow load per second piling on the sleigh (0: none).
-export function step(sleigh: Sleigh, controls: Controls, seconds: number, city: City, wind: Wind = CALM, snowfall = 0): Sleigh {
+export function step(sleigh: Sleigh, controls: Controls, seconds: number, city: City, wind: Wind = CALM): Sleigh {
   const push = gustPush(wind);
   let s = sleigh;
   let left = seconds;
   while (left > 1e-12) {
     const dt = Math.min(left, MAX_SUBSTEP);
-    s = substep(s, controls, dt, city, push, snowfall);
+    s = substep(s, controls, dt, city, push);
     left -= dt;
   }
   return s;
@@ -230,12 +231,12 @@ function chase(rate: number, error: number, maxRate: number, dt: number): number
   return rate + clamp(wanted - rate, -TURN_ACCEL * dt, TURN_ACCEL * dt);
 }
 
-function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air, snowfall: number): Sleigh {
+function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air): Sleigh {
   if (s.crashed) {
-    // Snow keeps falling on a stunned sleigh; nothing shakes it off.
+    // A stunned sleigh's engine keeps cooling; boost does nothing.
     const stunLeft = s.stunLeft - dt;
-    const snowLoad = loadAfter(s.snowLoad, snowfall, dt, false, 0, 0);
-    return stunLeft > 1e-9 ? { ...s, stunLeft, snowLoad } : recover({ ...s, snowLoad }, city); // epsilon: 105 × 1/60 isn't exactly 1.75
+    const heat = heatAfter(s.heat, false, s.y - groundAt(city, s.x, s.z), dt);
+    return stunLeft > 1e-9 ? { ...s, stunLeft, heat } : recover({ ...s, heat }, city); // epsilon: 105 × 1/60 isn't exactly 1.75
   }
 
   // Keys swing the aim; the nose chases the aim with limited turn speed.
@@ -251,8 +252,10 @@ function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air, snow
   const heading = wrapAngle(s.heading + yawRate * dt);
   const pitch = clamp(s.pitch + pitchRate * dt, -MAX_PITCH, MAX_PITCH);
 
-  // Forward speed: thrust against air drag, capped at MAX_SPEED.
-  const target = c.boost ? MAX_SPEED : CRUISE_SPEED;
+  // Forward speed: thrust against air drag, capped at MAX_SPEED. Boost needs
+  // fuel; a stalled engine has no thrust and the sleigh slows to a glide.
+  const boost = boosting(c.boost, s.fuel);
+  const target = boost ? MAX_SPEED : s.heat > 0 ? CRUISE_SPEED : GLIDE_SPEED;
   const speed = clamp(s.speed + AIR_DRAG * (target * target - s.speed * s.speed) * dt, 0, MAX_SPEED);
 
   // Thrusters ease toward their target speed (exact exponential easing).
@@ -264,21 +267,22 @@ function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air, snow
   const fade = Math.exp(-dt / KNOCK_TIME);
   const knock = { x: s.knockX * fade, y: s.knockY * fade, z: s.knockZ * fade };
 
-  // Snow piles on; boost and the side thrusters' change of speed shake it off.
-  const snowLoad = loadAfter(s.snowLoad, snowfall, dt, c.boost, s.slide, slide);
+  // Boost warms the engine and burns fuel; cruising cools it, faster high up.
+  const heat = heatAfter(s.heat, boost, s.y - groundAt(city, s.x, s.z), dt);
+  const fuel = fuelAfter(s.fuel, boost, dt);
 
-  // Move with the average of old and new velocities (trapezoid rule). The
-  // snow load weakens climbing and sinks the sleigh.
+  // Move with the average of old and new velocities (trapezoid rule). A
+  // sputtering engine climbs weakly and sinks; a stalled one only glides down.
   const fwd = ((s.speed + speed) / 2) * Math.cos((s.pitch + pitch) / 2);
   const climb = ((s.speed + speed) / 2) * Math.sin((s.pitch + pitch) / 2) + (s.lift + lift) / 2 + (s.knockY + knock.y) / 2;
-  const up = loadedClimb(climb, s.snowLoad);
+  const up = poweredClimb(climb, enginePower(s.heat));
   const side = (s.slide + slide) / 2;
   const h = (s.heading + heading) / 2 + (Math.abs(heading - s.heading) > Math.PI ? Math.PI : 0);
   const [sin, cos] = [Math.sin(h), Math.cos(h)];
   const rawY = s.y + up * dt;
   let next: Sleigh = {
     ...s,
-    heading, pitch, yawRate, pitchRate, speed, slide, lift, snowLoad,
+    heading, pitch, yawRate, pitchRate, speed, slide, lift, heat, fuel,
     // forward = (-sin, -cos), right = (cos, -sin) in (x, z)
     x: s.x + (-sin * fwd + cos * side + (s.knockX + knock.x) / 2 + push.x) * dt,
     z: s.z + (-cos * fwd - sin * side + (s.knockZ + knock.z) / 2 + push.z) * dt,

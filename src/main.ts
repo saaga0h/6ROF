@@ -5,7 +5,6 @@ import { aim, stickAim, wrapAngle, type Sleigh } from './sim/flight';
 import { GAME_KEYS, controlsFromKeys } from './sim/input';
 import { predictLanding, type Cannon, type Landing, type Present } from './sim/presents';
 import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
-import { snowfallAt } from './sim/snowfall';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
 import { bestText, scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
@@ -26,6 +25,7 @@ const hud = $('#hud');
 const keysHud = $('#keys');
 const scoreHud = $('#score');
 const bestHud = $('#best');
+const fuelHud = $('#fuel');
 const feedList = $('#feed');
 const banner = $('#banner');
 const startButton = $<HTMLButtonElement>('#start');
@@ -148,7 +148,7 @@ function newRunNow() {
   updateMarker();
   draw(1, 0);
 }
-// The heavy snow won: the final score, the best, and FLY AGAIN.
+// The engine stalled and the sleigh is down: the final score, the best, and FLY AGAIN.
 function endRun() {
   running = false;
   held.clear();
@@ -275,13 +275,14 @@ const KEY_LABELS: [string, string][] = [
 function draw(t: number, dt: number) {
   const { sleigh, cannon } = run;
   const shown = { ...cannon, presents: blendPresents(prevPresents, cannon.presents, t), delivered: helpersFor(level).deliveredGlow ? cannon.delivered : [] };
-  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), snowfallAt(run.time));
+  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM));
   const deg = Math.round(((-sleigh.heading * 180) / Math.PI + 360) % 360); // compass: 0 = N, 90 = E
   const speed = sleigh.crashed ? 0 : sleigh.speed;
   const pad = (n: number) => String(Math.round(n)).padStart(3, '0');
   const above = sleigh.y - (city.ground?.(sleigh.x, sleigh.z) ?? 0); // altitude above the ground
   hud.textContent = `ALT ${pad(above)}  HDG ${pad(deg)}  SPD ${pad(speed)}`;
   scoreHud.textContent = scoreText(cannon.score, cannon.streak);
+  fuelHud.textContent = `FUEL ${Math.ceil(sleigh.fuel)}`; // rounded up: 0 only when empty
   drawFeed();
   // Shows what the browser actually received: if a key combo is missing here,
   // the keyboard didn't send it (ghosting), not a game bug. The dot lights while
@@ -328,7 +329,7 @@ declare global {
       cannon(): Cannon; // presents in the air and homes delivered to (a copy)
       level(): Level;
       wind(): Wind | null; // the wind now, or null where the level has none
-      over(): boolean; // the heavy snow ended the run
+      over(): boolean; // the engine stalled and the sleigh is down: the run ended
     };
   }
 }

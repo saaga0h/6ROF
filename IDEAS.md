@@ -21,7 +21,7 @@
   complete — feeds into the scoring and ranks above.
 - **District orders (score boosters):** optional tasks during a run, e.g.
   "Elm district wants 5 chimneys in 60 s" or "10 houses, no misses". Making it
-  pays a bonus; failing costs nothing (the heavy snow is what ends a run).
+  pays a bonus; failing costs nothing (the cold engine is what ends a run).
   Needs districts with names (a fixed seed gives a fixed city).
 - **Gift radar:** HUD showing where to deliver (bearing, distance, above/below).
 - **Cat radar:** a cat in the cockpit whose ears point toward the delivery
@@ -29,7 +29,7 @@
   out once they've got it).
 - **Sonar:** delivery targets ping; ping rate, stereo and pitch tell distance,
   direction and height. The cat hears it too.
-- ~~**Snow weight (adversary)**~~ — done (Day 10) as heavy snow: boost and A/D shake it off, the snowfall grows until it wins. The refinement below (heavier high up, low and fast sheds it) isn't in yet.
+- ~~**Snow weight (adversary)**~~ — done on Day 10 as heavy snow, then replaced on Day 11 by the cold engine (boost warms it and burns fuel, cruising cools it, faster high up), which makes the player choose all the time instead of only pushing them down.
   Original note: snow falling from the sky piles onto the sleigh,
   drags it down and finally forces a full stop from the weight.
   Refinement: snow is heavier high up (more of it hits the sleigh), and flying

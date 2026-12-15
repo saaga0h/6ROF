@@ -112,11 +112,13 @@ export const GUST_PEAK = [3, 10] as const; // m/s
 export const GUST_SPREAD = Math.PI / 6; // a gust blows within ±30° of the base wind
 export const STRONG_GUST = 6; // m/s: the part of a gust above this pushes the sleigh
 
-// Heavy snow (Day 10): the snowfall grows all run long; see src/sim/snowfall.ts.
-// Load is 0 (none) to 1 (full). Doing nothing, the load is full at 2 minutes:
-// 120 s · START + 120² / 2 · GROWTH = 0.25 + 0.75.
-export const SNOWFALL_START = 1 / 480; // load per second at the start of a run
-export const SNOWFALL_GROWTH = 0.75 / 7200; // load per second, more every second
-export const SNOW_SINK = 10; // m/s of sinking at a full load (× load²: light snow is barely felt)
-export const BOOST_SHAKE = 0.02; // load per second shaken off while boosting
-export const SLIDE_SHAKE = 0.00038; // load shaken off per m/s change of the side thrusters
+// The cold engine (Day 11): see src/sim/engine.ts. Heat goes from 1 (warm)
+// to 0 (cold); fuel from FUEL_TANK (full) to 0.
+export const FUEL_TANK = 100;
+export const FUEL_BURN = 2.5; // per second of boost: a full tank is 40 s of boost
+export const BOOST_HEAT = 0.1; // heat per second while boosting
+export const COOL_LOW = 1 / 200; // heat per second cruising on the street…
+export const COOL_HIGH = 3 / 200; // …and at the ceiling (straight line between)
+export const SPUTTER = 0.25; // below this heat the engine sputters (weaker), at 0 it stalls
+export const GLIDE_SPEED = 18; // m/s: a stalled sleigh slows to this
+export const GLIDE_SINK = 4; // m/s: a stalled sleigh sinks this fast (less while it only sputters)

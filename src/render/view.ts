@@ -1,5 +1,5 @@
 // Retro 3D view: flat-coloured boxes with outlines, ground mist, a starry sky,
-// snowfall, a ground grid,
+// snowfall, a ground grid, the sleigh with its exhaust flame,
 // rendered at low resolution and scaled up with chunky pixels.
 // Reads the sim state, never changes it.
 import * as THREE from 'three';
@@ -8,6 +8,7 @@ import { alleysOf, cellOf, districtOf } from '../sim/city';
 import type { Controls, Sleigh } from '../sim/flight';
 import type { Cannon, Landing, Present } from '../sim/presents';
 import type { Air } from '../sim/wind';
+import { boosting } from '../sim/engine';
 import { CELL, CHUTE_DELAY, MAX_PRESENTS, PRESENT_RADIUS, SUPERBLOCK } from '../sim/config';
 import { followCamera, type CameraAim } from './camera';
 import { cityBoxes, type DrawBox, type DrawRoof } from './cityBoxes';
@@ -15,6 +16,7 @@ import { MIST_COLOUR, installHeightFog } from './fog';
 import { SKY_RADIUS, STAR_COUNT, createSky, createStars, updateSky } from './sky';
 import { SNOW_COUNT, createSnow, stepSnow, type Flake } from './snow';
 import { createSnowMaterial } from './snowflake';
+import { flameFor, type Flame } from './flame';
 
 export const RENDER_WIDTH = 384;
 export const RENDER_HEIGHT = 216;
@@ -45,16 +47,14 @@ export interface ViewStats {
   lit: number; // delivered homes glowing in view
   marker: { x: number; y: number; z: number; delivers: boolean } | null; // landing marker, if shown
   smoke: number; // chimney smoke plumes drawn
-  flakes: number; // snowflakes drawn: more as the snowfall grows
-  sleighSnow: number; // the snow load shown piled on the sleigh, 0–1
+  flame: Flame; // the sleigh's exhaust flame: the engine heat (size 0 = none)
 }
 
 export interface View {
   // dt: seconds since the last render, for smoothing (camera lag, banking).
   // marker: where a present fired now would land (only when that helper is on).
   // air: how the air moves (wind, old school): snow and chimney smoke drift with it.
-  // snowfall: how hard it snows (load per second, snowfall.ts): more flakes.
-  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air, snowfall?: number): void;
+  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air): void;
   stats(): ViewStats; // what is being drawn (for tests)
 }
 
@@ -67,7 +67,6 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(RENDER_WIDTH, RENDER_HEIGHT, false);
-  renderer.localClippingEnabled = true; // the snow coat on the sack (makeSleigh)
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY);
@@ -160,8 +159,9 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   let lastSleigh = { x: 0, z: 0 };
 
   const sleighMesh = makeSleigh();
-  const snowPile = sleighMesh.userData.snow as SnowHeap[];
-  const snowCoat = sleighMesh.userData.coat as SnowCoat;
+  const exhaust = sleighMesh.userData.flame as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  let flame = flameFor(1, false, 0);
+  let flameTime = 0;
   scene.add(sleighMesh);
 
   // Sky: a dome that glows with mist at the horizon and darkens upward,
@@ -170,14 +170,9 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   const stars = createSky(createStars(city.seed, STAR_COUNT));
   scene.add(dome, stars);
 
-  // Snow: flakes hang in the world around the camera. As the snowfall grows
-  // more of them are drawn: from ~380 at takeoff to all MAX_FLAKES at ~4 minutes.
+  // Snow: flakes hang in the world around the camera.
   const snowOn = options.snow !== false;
-  const MAX_FLAKES = 4 * SNOW_COUNT;
-  const flakesFor = (snowfall: number) => (snowOn ? Math.min(MAX_FLAKES, Math.round(SNOW_COUNT * (0.5 + snowfall / 0.008))) : 0);
-  let flakes: Flake[] = snowOn ? createSnow(city.seed, MAX_FLAKES, { x: 0, y: 33.5, z: 10 }) : [];
-  let shownFlakes = 0;
-  let shownLoad = 0;
+  let flakes: Flake[] = snowOn ? createSnow(city.seed, SNOW_COUNT, { x: 0, y: 33.5, z: 10 }) : [];
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(flakes.length * 3), 3));
   const snow = new THREE.Points(snowGeo, createSnowMaterial()); // pixel-art ✱ flakes
@@ -404,12 +399,11 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         buildings: buildings.count + litBuildings.count, chimneys: chimneys.count, nearestChimney: nearest, trianglesDrawn: renderer.info.render.triangles,
         roofs: roofs.count, presents: presentMeshes.count, lit: litBuildings.count,
         smoke: plumes,
-        flakes: shownFlakes,
-        sleighSnow: shownLoad,
+        flame: { ...flame },
         marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers } : null,
       };
     },
-    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }, snowfall = 0) {
+    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }) {
       lastSleigh = { x: sleigh.x, z: sleigh.z };
       const cx = cellOf(sleigh.x);
       const cz = cellOf(sleigh.z);
@@ -434,11 +428,12 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       bank += (targetBank - bank) * (1 - Math.exp(-dt / 0.15)); // eases in, crash roll too
       sleighMesh.position.set(sleigh.x, sleigh.y, sleigh.z);
       sleighMesh.rotation.set(sleigh.pitch, sleigh.heading, bank, 'YXZ');
-      // The snow load piles up on the sleigh (see makeSleigh): dusting, heaps, then a snowsleigh.
-      shownLoad = sleigh.snowLoad;
-      sleighMesh.updateMatrixWorld();
-      pileSnow(snowPile, shownLoad);
-      coatSnow(snowCoat, sleighMesh, shownLoad);
+      // The exhaust flame shows the engine heat (flame.ts).
+      flameTime += dt;
+      flame = flameFor(sleigh.heat, boosting(controls.boost, sleigh.fuel), flameTime);
+      exhaust.visible = flame.size > 0;
+      exhaust.scale.set(flame.size, flame.size, flame.size);
+      exhaust.material.color.setRGB(flame.r, flame.g, flame.b, THREE.SRGBColorSpace); // as seen, not linear
 
       // Chase camera: behind and a little above, its direction easing after the
       // nose so bounces and hard turns don't jerk the view. Position stays on
@@ -451,8 +446,6 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       updateSky(stars, camera);
       dome.position.copy(camera.position);
       if (snowOn) {
-        shownFlakes = flakesFor(snowfall);
-        snowGeo.setDrawRange(0, shownFlakes);
         flakes = stepSnow(flakes, dt, camera.position, air);
         const pos = snowGeo.getAttribute('position') as THREE.BufferAttribute;
         flakes.forEach((f, i) => pos.setXYZ(i, f.x, f.y, f.z));
@@ -508,88 +501,12 @@ function makeSleigh(): THREE.Group {
   part(new THREE.BoxGeometry(0.15, 0.15, 3.2), gold, -0.7, -0.55, -0.1); // runners
   part(new THREE.BoxGeometry(0.15, 0.15, 3.2), gold, 0.7, -0.55, -0.1);
   part(new THREE.IcosahedronGeometry(0.75, 0), sack, 0, 0.7, 0.6); // presents sack
-  // Snow piled on (the snow load), in stages from the top down: first a coat
-  // on the presents sack, creeping down from its top; a pyramid on the
-  // presents; then the seat gets a dusting and a mound; then one big dome
-  // over everything with its own peak: a snowsleigh, only the runners poking
-  // out. Each heap grows out of the sleigh between its two loads (pileSnow,
-  // in render()). Soft shadows: snow, not ice.
-  const white = new THREE.MeshLambertMaterial({ color: 0xf4f7ff, emissive: 0x2c3444, flatShading: true });
-  const heap = (geo: THREE.BufferGeometry, at: [number, number, number], size: [number, number, number], from: number, to: number, layer = false): SnowHeap => {
-    const mesh = part(lumpy(geo), white, ...at);
-    mesh.visible = false;
-    return { mesh, size, from, to, layer };
-  };
-  const blob = () => new THREE.IcosahedronGeometry(1, 2);
-  const dome = () => new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2); // open at the bottom
-  const peak = () => new THREE.ConeGeometry(1, 1, 8, 3).translate(0, 0.5, 0);
-  // The coat: the sack's own shape, a little bigger, cut off below a height
-  // that moves down the sack as the load grows (a clipping plane, coatSnow()).
-  const cut = new THREE.Plane();
-  const coatMaterial = new THREE.MeshLambertMaterial({ color: 0xf4f7ff, emissive: 0x2c3444, flatShading: true, clippingPlanes: [cut] });
-  const coat = part(new THREE.IcosahedronGeometry(0.75 * 1.08, 0), coatMaterial, 0, 0.7, 0.6);
-  coat.visible = false;
-  g.userData.coat = { mesh: coat, cut, top: 0.7 + 0.81, bottom: 0.25, from: 0, to: 0.3 } satisfies SnowCoat;
-  g.userData.snow = [
-    heap(peak(), [0, 1.4, 0.6], [0.6, 0.55, 0.6], 0.1, 0.45), // pyramid on the presents
-    heap(blob(), [0, 0.35, 0.1], [0.84, 0.12, 1.24], 0.2, 0.4, true), // dusting on the seat
-    heap(blob(), [0, 0.45, -0.45], [0.78, 0.45, 0.7], 0.3, 0.6), // mound in the seat
-    heap(dome(), [0, -0.5, 0.05], [1.25, 2.15, 1.8], 0.5, 0.95), // the snowsleigh
-    heap(peak(), [0, 1.45, 0.3], [0.9, 0.65, 0.9], 0.75, 1), // its peak
-  ] satisfies SnowHeap[];
+  // The exhaust flame out of the back: a cone, its tip pointing backwards
+  // (+z), scaled and coloured by render(). Unlit: it glows.
+  const cone = new THREE.ConeGeometry(0.35, 1.6, 8).translate(0, 0.8, 0).rotateX(Math.PI / 2);
+  g.userData.flame = part(cone, new THREE.MeshBasicMaterial({ color: 0xff8c26, fog: false }), 0, 0, 1.25); // glows through the mist
   g.rotation.order = 'YXZ';
   return g;
-}
-
-interface SnowHeap {
-  mesh: THREE.Mesh;
-  size: [number, number, number]; // full size (scale), at load `to`
-  from: number; // the load it starts growing at
-  to: number; // the load it is full at
-  layer: boolean; // spreads out at once and grows only in height (else grows out of the sleigh)
-}
-
-// Grow each heap with the load: nothing before `from`, full at `to`. A layer
-// covers its whole spot at once and only gets thicker.
-function pileSnow(heaps: SnowHeap[], load: number) {
-  for (const h of heaps) {
-    const grown = Math.min(1, Math.max(0, (load - h.from) / (h.to - h.from)));
-    const wide = h.layer ? 1 : grown;
-    h.mesh.visible = grown > 0.01;
-    h.mesh.scale.set(h.size[0] * wide, h.size[1] * grown, h.size[2] * wide);
-  }
-}
-
-interface SnowCoat {
-  mesh: THREE.Mesh;
-  cut: THREE.Plane; // the coat shows above it
-  top: number; // the cut's height in the sleigh (y) at load `from`: nothing shows
-  bottom: number; // and at load `to`: the whole sack is coated
-  from: number;
-  to: number;
-}
-
-// Move the coat's cut down the sack as the load grows. The plane is in world
-// space, so it follows the sleigh's tilt: "up" is the sleigh's own up.
-function coatSnow(c: SnowCoat, sleigh: THREE.Object3D, load: number) {
-  const grown = Math.min(1, Math.max(0, (load - c.from) / (c.to - c.from)));
-  c.mesh.visible = grown > 0.01;
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(sleigh.quaternion);
-  const at = sleigh.localToWorld(new THREE.Vector3(0, c.top + (c.bottom - c.top) * grown, 0));
-  c.cut.setFromNormalAndCoplanarPoint(up, at);
-}
-
-// Make a shape lumpy like piled snow: every vertex pushed out or in a little,
-// by where it is, so shared corners move together (no cracks).
-function lumpy(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    const bump = 1 + 0.12 * Math.sin(x * 7.1 + z * 3.3) * Math.cos(y * 5.7 - z * 4.9) + 0.06 * Math.sin(x * 13 + y * 11);
-    pos.setXYZ(i, x * bump, y >= 0 ? y * bump : y, z * bump);
-  }
-  geo.computeVertexNormals();
-  return geo;
 }
 
 // A unit pointed roof: 1 long (x, the ridge), 1 wide (z), 1 high, base at y 0.

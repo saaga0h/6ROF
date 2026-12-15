@@ -16,6 +16,7 @@
       #score { font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .1em; color: #f2c14e; }
       #best { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .1em; color: #c8ccd8; }
       #best[hidden] { display: none; }
+      #fuel { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .1em; color: #ff9b4a; }
       #keys { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .08em; opacity: .8; }
       #feed { list-style: none; margin: .6em 0 0; padding: 0; display: flex; flex-direction: column; align-items: flex-end; gap: .25em; font-size: clamp(10px, 1.6vw, 16px); }
       #feed li { background: rgb(5 7 15 / .55); padding: .15em .5em; transition: opacity .5s; }
@@ -57,6 +58,7 @@
       <div id="hud">ALT 030  HDG 000  SPD 024</div>
       <div id="side">
         <div id="score" aria-live="polite">SCORE 0</div>
+        <div id="fuel">FUEL 100</div>
         <div id="best" hidden></div>
         <div id="keys" aria-hidden="true"></div>
         <ul id="feed" aria-label="Deliveries"></ul>
@@ -64,7 +66,7 @@
       <div id="banner" hidden>CRASHED!</div>
       <button id="start" type="button">▶ CLICK TO FLY</button>
       <div id="over" role="dialog" aria-label="The run is over" hidden>
-        <h2>THE SNOW WON</h2>
+        <h2>DOWN IN THE SNOW</h2>
         <p id="over-score">SCORE 0</p>
         <p id="over-best"></p>
         <button id="again" type="button">▶ FLY AGAIN</button>

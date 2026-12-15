@@ -9,7 +9,7 @@ Three layers, and data only flows one way:
 
 | Layer | Where | Job |
 |---|---|---|
-| Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them in the snowfall of that clock and ends the run when the snow wins; `newRun()` starts over. Every tuning number lives in `src/sim/config.ts`. |
+| Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them and ends the run when the engine has stalled and the sleigh is down; `newRun()` starts over. Engine heat and fuel (`src/sim/engine.ts`) are part of the `Sleigh` and change in `step()`. Every tuning number lives in `src/sim/config.ts`. |
 | Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. |
 | View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
@@ -26,13 +26,13 @@ flowchart LR
     INP -.->|"Controls"| MAIN
     MAIN -->|"aim(), stickAim()"| FL["src/sim/flight.ts<br/>aim(), step() → substep()"]
     MAIN -->|"stepRun(run, Controls)"| RUN["src/sim/run.ts<br/>Run: sleigh, cannon, clock;<br/>the end; newRun()"]
-    RUN -->|"step(sleigh, Controls,<br/>snowfallAt(clock))"| FL
-    SN["src/sim/snowfall.ts<br/>snowfall, load, shaking off"] -.-> FL
+    RUN -->|"step(sleigh, Controls)"| FL
+    EN["src/sim/engine.ts<br/>heat, fuel, sputter, stall"] -.-> FL
     CFG["src/sim/config.ts<br/>all the numbers"] -.-> FL
     RUN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
     CFG -.-> PR
     RUN -.->|"next Run"| MAIN
-    MAIN -->|"state + Controls + Cannon + snowfall,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>draw only"]
+    MAIN -->|"state + Controls + Cannon,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>+ flame.ts, draw only"]
     VIEW --> PX["canvas"]
 ```
 
@@ -208,9 +208,9 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
-| Heavy snow: how fast it grows, how much the load sinks the sleigh, what shakes it off | `src/sim/snowfall.ts`, numbers in `config.ts` (`SNOWFALL_*`, `SNOW_SINK`, `*_SHAKE`); the load in `substep()` in `flight.ts` |
-| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()`), layout in `index.html` (`#over`, `#best`, `#newrun`) |
-| How the snow looks (flakes per snowfall, the pile on the sleigh) | `flakesFor` and the `snow` part of `makeSleigh()` in `src/render/view.ts` |
+| The cold engine: how fast it warms and cools (and by height), the fuel, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`); used in `substep()` in `flight.ts` |
+| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()`), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
+| How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
 | Tick rate, pause, HUD text | `src/main.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
@@ -302,8 +302,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-14 run: 397
-unit tests in 24 files, ~3 s; 56 e2e tests in 10 files, ~11 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-15 run: 410
+unit tests in 25 files, ~3 s; 57 e2e tests in 11 files, ~13 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -318,8 +318,9 @@ unit tests in 24 files, ~3 s; 56 e2e tests in 10 files, ~11 s locally; all green
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
 | `tests/unit/feed.test.ts` | 14 | feed line format and words per kind, 6 s lifetime, 8 lines on screen, comments shown when due; streak suffix, "streak lost" line, score text |
 | `tests/unit/comments.test.ts` | 15 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles |
-| `tests/unit/snowfall.test.ts` | 14 | the snow load: builds at the snowfall, 0–1, kept through a crash; sinking (light barely felt, full can't climb); shaking off with boost and A/D (push, release, switch) |
-| `tests/unit/run.test.ts` | 15 | a new run, a tick of the run, snowfall growing, the end (full + down), nothing moves after; pacing (idle ~2 min, steady ~4, frantic < 10); best score |
+| `tests/unit/engine.test.ts` | 21 | engine heat: boost warms, cruising cools (faster high up), stunned cools; fuel: ~40 s of boost, empty tank does nothing; sputtering (weaker, sinks); stalled (no climbing, a gentle glide, boost revives it with fuel) |
+| `tests/unit/run.test.ts` | 15 | a new run (warm, full tank), a tick of the run, the end (stalled + down, fuel or not), nothing moves after; pacing (never boosting ~2 min, 1 s in 4 ~4, held boost sooner, low outlasts high); best score |
+| `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
@@ -328,7 +329,8 @@ unit tests in 24 files, ~3 s; 56 e2e tests in 10 files, ~11 s locally; all green
 | `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 3 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return |
-| `tests/e2e/restart.spec.ts` | 6 | the snow ends a run: end screen, frozen; FLY AGAIN without a reload; best score across runs, reloads and levels; NEW RUN and level change mid-run; thicker snowfall, snow on the sleigh |
+| `tests/e2e/restart.spec.ts` | 5 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels; NEW RUN and level change mid-run |
+| `tests/e2e/engine.spec.ts` | 2 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 
 When you change a movement rule: work out the new expected numbers on paper
