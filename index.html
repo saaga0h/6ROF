@@ -35,6 +35,9 @@
       #start { position: absolute; inset: 0; display: grid; place-items: center; border: 0; background: rgb(5 7 15 / .55); color: #f2c14e; font: inherit; font-size: clamp(18px, 4.5vw, 44px); letter-spacing: .08em; text-shadow: 3px 3px #000; cursor: pointer; }
       #start:focus-visible { outline: 3px solid #f2c14e; outline-offset: -6px; }
       #start[hidden] { display: none; }
+      /* How to keep flying: shown with the start (and pause) screen, under its button. Clicks go through to it. */
+      #tip { position: absolute; top: 60%; left: 0; right: 0; margin: 0; text-align: center; color: #ff9b4a; font-size: clamp(10px, 1.8vw, 18px); letter-spacing: .1em; line-height: 1.7; text-shadow: 2px 2px #000; pointer-events: none; }
+      #start[hidden] ~ #tip { display: none; }
       #levels { position: absolute; bottom: 14%; left: 0; right: 0; display: flex; justify-content: center; gap: 1.5em; pointer-events: none; } /* only the buttons take clicks; the rest still starts the game */
       #levels[hidden] { display: none; }
       #over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: .4em; background: rgb(5 7 15 / .7); color: #f2c14e; text-shadow: 3px 3px #000; text-align: center; letter-spacing: .08em; }
@@ -66,6 +69,7 @@
       </div>
       <div id="banner" hidden>CRASHED!</div>
       <button id="start" type="button">▶ CLICK TO FLY</button>
+      <p id="tip">KEEP THE ENGINE WARM: BOOST WARMS IT, BUT BURNS FUEL<br>KEEP THE DELIVERIES FLOWING FOR MORE FUEL</p>
       <div id="over" role="dialog" aria-label="The run is over" hidden>
         <h2>DOWN IN THE SNOW</h2>
         <p id="over-score">SCORE 0</p>

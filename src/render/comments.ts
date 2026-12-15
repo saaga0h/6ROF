@@ -50,6 +50,22 @@ export const POOLS = {
     'A gift for the pigeons 🐦🎁', 'Lost and found has a new item 📦', 'The street says thank you 🛣️🎁',
     'Close! Like, one house away 🏠↔️', 'My dog found a present 🐕✨', 'The snowman got a gift ☃️🎁',
   ],
+  // The engine (Day 11): viewers notice it getting cold and remind what boost is for.
+  sputter: [
+    'OMG Santa is coming down 😱', 'Boost, Santa, BOOST! 🚀', 'The flame went blue, boost to warm it 🔥',
+    'Is the engine… coughing? Boost! 🥶', 'Chat, Santa is sinking 📉😬', 'Brrr, boost before it freezes ❄️🚀',
+    'Warm it up with a boost! 🔥🛷', 'That engine sounds cold 🥶', 'Hit the boost, Santa! 🚀🎅',
+  ],
+  stall: [
+    'The engine STOPPED 😱', 'Mayday! Boost if you have fuel 🎅📢', 'Santa is gliding down!! 😨',
+    'Quick, BOOST it back to life 🔥', 'Boost! BOOST! 🚀🚀', 'Is this the end? Boost, Santa! 😭',
+    'The reindeer are worried 🦌😟', 'Boost now or land in the snow ❄️🚀', 'Hold on, Santa! 🙏🛷',
+  ],
+  empty: [
+    'Out of fuel?! Keep delivering for a drop ⛽🎁', 'Three in a row = a fuel drop 👀⛽', 'Catch a fuel canister, Santa! 🪂⛽',
+    'No fuel left 😬 streak for a canister!', 'Keep the deliveries flowing, fuel drops! 🎁🔥', 'Fuel tank: empty. Streak time! ⛽🎅',
+    'Deliver, deliver, get fuel! 🎁🎁⛽', 'Watch the sky for a fuel canister 🪂👀',
+  ],
   snark: [
     'Santa, are you aiming at all? 🎯😂', "It's raining presents 🌧️🎁", 'Carpet bombing the street 🎁🎁🎁',
     'Somebody take the cannon away 🙈', 'Gifts for everyone, on the road 🛣️😅', 'Present storm warning ⚠️🎁',
@@ -72,6 +88,18 @@ export function residents(home: Home, id: number): number {
   const { lo, hi, t } = sizeOf(home);
   const jitter = mulberry32(hash3(id, 0x72657369, 0))() * 2 - 1; // 'resi'
   return Math.min(hi, Math.max(lo, Math.round(lo + (hi - lo) * t + jitter)));
+}
+
+export type EngineNews = 'sputter' | 'stall' | 'empty';
+
+// Two viewers on the engine news, trickling in over TRICKLE seconds. Picked
+// by the moment it happened, so the same moment always gets the same lines.
+export function engineComments(news: EngineNews, now: number): Comment[] {
+  const rand = mulberry32(hash3(Math.round(now * 60), 0x656e6769, 0)); // 'engi'
+  const lines = [...POOLS[news]];
+  const names = [...HANDLES];
+  const take = <T>(from: T[]) => from.splice(Math.floor(rand() * from.length), 1)[0]!;
+  return [0, 1].map((i) => ({ at: now + (TRICKLE * (i + 1 - rand())) / 2, name: take(names), text: take(lines) }));
 }
 
 export function commentsFor(s: Scored, now: number): Comment[] {

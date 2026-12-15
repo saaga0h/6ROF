@@ -4,7 +4,10 @@
 // - No heat gauge: the exhaust flame shows the engine heat. Orange while warm,
 //   bigger while boosting, smaller and bluer as it cools, gone when it stalls.
 // - Never boosting, the engine stalls and the run ends: tests/e2e/restart.spec.ts.
+// - When the engine starts to sputter, viewers in the feed remind you to boost
+//   (lists in src/render/comments.ts; when: tests/unit/feed.test.ts).
 import { expect, test, type Page } from '@playwright/test';
+import { POOLS } from '../../src/render/comments';
 
 test.setTimeout(60_000);
 
@@ -67,5 +70,20 @@ test('the exhaust flame: orange while warm, bigger while boosting, bluer and sma
   expect(s.heat, 'precondition: stalled').toBe(0);
   expect(await page.evaluate(() => window.__game.over()), 'precondition: still gliding').toBe(false);
   expect((await flame(page)).size).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('a sputtering engine: viewers in the feed remind you to boost', async ({ page }) => {
+  const errors = await open(page);
+  await page.keyboard.down('ArrowUp'); // up to the cold sky, never boosting
+  let s = await advance(page, 30);
+  for (let i = 0; i < 400 && s.heat >= 0.25; i++) s = await advance(page, 30);
+  expect(s.heat, 'precondition: sputtering').toBeLessThan(0.25);
+  expect(await page.locator('#feed li.comment').count(), 'nothing said yet').toBe(0);
+  await advance(page, 200); // the comments trickle in within 3 s
+  await page.keyboard.up('ArrowUp');
+  const said = (await page.locator('#feed li.comment').allTextContents()).map((t) => t.slice(t.indexOf(' ') + 1));
+  expect(said).toHaveLength(2);
+  for (const text of said) expect(POOLS.sputter).toContain(text);
   expect(errors).toEqual([]);
 });

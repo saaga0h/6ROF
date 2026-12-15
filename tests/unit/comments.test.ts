@@ -16,6 +16,10 @@
 // - "Again" (a home that already has its present): 1–2 comments from the
 //   "we already got one" list.
 // - A miss: 1–3 passers-by; an autofire miss gets the snarkier list.
+// - Day 11, the engine: viewers comment when it starts to sputter, when it
+//   stalls and when the tank runs empty (when: tests/unit/feed.test.ts). They
+//   remind what boost is for: most sputter and stall lines say "boost"; the
+//   empty-tank lines point at fuel drops (deliveries, a streak, canisters).
 import { describe, expect, it } from 'vitest';
 import { HANDLES, POOLS, commentsFor, residents, type Home } from '../../src/render/comments';
 import type { Scored } from '../../src/sim/presents';
@@ -126,5 +130,16 @@ describe('safe for kids', () => {
     expect(HANDLES.length).toBeGreaterThanOrEqual(20);
     for (const h of HANDLES) expect(h).toMatch(/^@[a-z][a-z0-9_]{2,18}$/);
     for (const c of all({ home: { kind: 'apartment', height: 35 } })) expect(HANDLES).toContain(c.name);
+  });
+});
+
+describe('the engine in the chat: what boost is for', () => {
+  const says = (pool: readonly string[], word: RegExp) => pool.filter((t) => word.test(t)).length / pool.length;
+  it('sputter and stall: most lines say boost', () => {
+    expect(says(POOLS.sputter, /boost/i)).toBeGreaterThanOrEqual(0.5);
+    expect(says(POOLS.stall, /boost/i)).toBeGreaterThanOrEqual(0.5);
+  });
+  it('an empty tank: every line points at fuel drops (deliveries, a streak, a canister, fuel)', () => {
+    expect(says(POOLS.empty, /deliver|streak|canister|fuel/i)).toBe(1);
   });
 });

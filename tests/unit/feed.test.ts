@@ -6,11 +6,19 @@
 //   ones too: missing is a little game of its own.
 // - The word is picked by the present's id: the same present always gets the
 //   same word, but a run of presents gets some variety.
-// - Newest line at the bottom; a line stays 6 s.
+// - Newest line at the bottom; a line stays 8 s (was 6, Day 11: easier to read).
 // - Day 9: residents' (or passers-by's) comments follow each landing's points
 //   line, trickling in over ~3 s (tests/unit/comments.test.ts). The feed keeps
 //   them until their time comes; `showFeed` is what's on screen: lines whose
-//   time has come, newest at the bottom, at most 8 (was 6, before comments).
+//   time has come, newest at the bottom, at most 16 (was 6 before comments,
+//   8 until Day 11, then 12).
+// - The queue (Day 11): news shows at once: points lines, "streak lost", the
+//   fuel canister lines, and the viewers' engine warnings. Residents' and
+//   passers-by's comments queue instead: each comes when its time comes, but
+//   no sooner than 0.5 s after the comment before it, in order, so a big
+//   apartment block can't flood the feed and push the news away. At most 20
+//   wait: beyond that the oldest waiting ones are skipped, so the chat never
+//   lags far behind. A line stays 8 s from when it shows.
 // - Streak (round 2): a delivery at ×2 or more ends with " ×N". A broken
 //   streak of 2 or more gets its own line, "Streak of N lost", after the miss.
 // - The score reads "SCORE n" (real minus sign), plus " ×N" while a streak of
@@ -18,9 +26,18 @@
 // - Fuel canisters (Day 11): a line of their own when one drops ("FUEL
 //   DROP!"), is caught ("+30 FUEL") or is lost ("Fuel drop lost"), after that
 //   step's landings. No news, no line.
+// - The engine in the chat (Day 11): when the engine starts to sputter, when
+//   it stalls and when the tank runs empty, two viewers comment (from the
+//   lists in comments.ts), reminding what boost is for. engineNews(before,
+//   after) tells from two sleigh states: the heat dropping below 0.25 is
+//   "sputter", reaching 0 "stall", the fuel reaching 0 "empty" (the most
+//   serious if several happen at once). The same warning doesn't come again
+//   while its comments are still in the feed; another one does.
 import { describe, expect, it } from 'vitest';
 import { commentsFor } from '../../src/render/comments';
-import { feedLine, scoreText, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
+import { engineNews, feedLine, scoreText, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
+import { POOLS } from '../../src/render/comments';
+import { at } from './helpers';
 import type { Scored } from '../../src/sim/presents';
 
 const landing = (over: Partial<Scored>): Scored => ({ id: 1, outcome: 'rooftop', autofire: false, multiplier: 1, points: 10, x: 0, y: 10.3, z: 0, ...over });
@@ -65,30 +82,34 @@ describe('the feed', () => {
     expect(scoreLines(feed).map((e) => [e.id, e.points, e.at])).toEqual([[1, 10, 1], [2, -1, 2]]);
     expect(scoreLines(feed)[1]!.text).toBe(feedLine(landing({ id: 2, outcome: 'miss', points: -1 })));
   });
-  it('a line stays 6 s', () => {
+  it('a line stays 8 s', () => {
     const feed = updateFeed([], [landing({ id: 1 })], 10);
-    expect(scoreLines(updateFeed(feed, [], 16))).toHaveLength(1);
-    expect(scoreLines(updateFeed(feed, [], 16.01))).toHaveLength(0);
+    expect(scoreLines(updateFeed(feed, [], 18))).toHaveLength(1);
+    expect(scoreLines(updateFeed(feed, [], 18.01))).toHaveLength(0);
   });
-  it("the comments follow the points line, each shown when its time comes, and gone 6 s after it", () => {
-    const hit = landing({ id: 5, home: { kind: 'apartment', height: 35 } });
+  it("the comments follow the points line, in order, each shown when its time comes, and gone 8 s after it shows", () => {
+    const hit = landing({ id: 5, home: { kind: 'house', height: 14 } }); // a few comments, under the pace
     const comments = commentsFor(hit, 10);
     const feed = updateFeed([], [hit], 10);
-    expect(feed.filter((e) => e.kind === 'comment').map((e) => [e.name, e.text, e.at])).toEqual(comments.map((c) => [c.name, c.text, c.at]));
+    const queued = feed.filter((e) => e.kind === 'comment');
+    expect(queued.map((e) => [e.name, e.text])).toEqual(comments.map((c) => [c.name, c.text]));
+    queued.forEach((e, i) => expect(e.at, `comment ${i}`).toBeGreaterThanOrEqual(comments[i]!.at)); // not before its time
     expect(showFeed(feed, 10).map((e) => e.kind)).toEqual(['score']); // none has come yet
-    const first = comments[0]!.at;
+    const first = queued[0]!.at;
     expect(showFeed(feed, first).map((e) => e.kind)).toEqual(['score', 'comment']);
-    const last = comments[comments.length - 1]!.at;
-    expect(updateFeed(feed, [], last + 6).filter((e) => e.kind === 'comment').length).toBeGreaterThan(0);
-    expect(updateFeed(feed, [], last + 6.01)).toEqual([]);
+    const last = queued[queued.length - 1]!.at;
+    expect(updateFeed(feed, [], last + 8).filter((e) => e.kind === 'comment').length).toBeGreaterThan(0);
+    expect(updateFeed(feed, [], last + 8.01)).toEqual([]);
   });
-  it('on screen: at most 8 lines, the newest; the oldest go first', () => {
-    const many = Array.from({ length: 10 }, (_, i) => landing({ id: i + 1, home: undefined, outcome: 'again', points: 0 }));
+  it('on screen: at most 16 lines, the newest; the oldest go first', () => {
+    const many = Array.from({ length: 18 }, (_, i) => landing({ id: i + 1, home: undefined, outcome: 'again', points: 0 }));
     const feed = updateFeed([], many, 0);
-    expect(showFeed(feed, 0).map((e) => e.id)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]); // points lines; comments not yet
-    const later = showFeed(feed, 3);
-    expect(later).toHaveLength(8);
-    expect(later.every((e) => e.kind === 'comment')).toBe(true); // by 3 s the comments are the newest
+    expect(showFeed(feed, 0).map((e) => e.id)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]); // points lines; comments not yet
+    let later = feed;
+    for (let t = 0.5; t <= 10; t += 0.5) later = updateFeed(later, [], t);
+    const shown = showFeed(later, 10);
+    expect(shown).toHaveLength(16);
+    expect(shown.every((e) => e.kind === 'comment')).toBe(true); // by 10 s the comments are the newest
   });
 });
 
@@ -127,5 +148,102 @@ describe('fuel canisters in the feed', () => {
   });
   it('no news, no line', () => {
     expect(updateFeed([], [], 5, 0, null)).toEqual([]);
+  });
+});
+
+describe('the engine in the chat', () => {
+  it('engineNews: the heat dropping below 0.25 is "sputter", reaching 0 "stall", the fuel reaching 0 "empty"', () => {
+    expect(engineNews(at({ heat: 0.26 }), at({ heat: 0.24 }))).toBe('sputter');
+    expect(engineNews(at({ heat: 0.01 }), at({ heat: 0 }))).toBe('stall');
+    expect(engineNews(at({ fuel: 0.02 }), at({ fuel: 0 }))).toBe('empty');
+  });
+  it('engineNews: nothing new, nothing to say (cooling on, already cold, warming up, refuelled)', () => {
+    expect(engineNews(at({ heat: 0.8 }), at({ heat: 0.79 }))).toBe(null);
+    expect(engineNews(at({ heat: 0.2 }), at({ heat: 0.19 }))).toBe(null);
+    expect(engineNews(at({ heat: 0 }), at({ heat: 0 }))).toBe(null);
+    expect(engineNews(at({ heat: 0.2 }), at({ heat: 0.3 }))).toBe(null);
+    expect(engineNews(at({ fuel: 0 }), at({ fuel: 0 }))).toBe(null);
+    expect(engineNews(at({ fuel: 0 }), at({ fuel: 30 }))).toBe(null);
+  });
+  it('engineNews: several at once, the most serious: stall, then empty, then sputter', () => {
+    expect(engineNews(at({ heat: 0.3, fuel: 1 }), at({ heat: 0, fuel: 0 }))).toBe('stall');
+    expect(engineNews(at({ heat: 0.3, fuel: 1 }), at({ heat: 0.2, fuel: 0 }))).toBe('empty');
+  });
+  for (const [news, pool] of [['sputter', POOLS.sputter], ['stall', POOLS.stall], ['empty', POOLS.empty]] as const) {
+    it(`"${news}": two viewers comment from its own list, trickling in within 3 s`, () => {
+      const feed = updateFeed([], [], 10, 0, null, news);
+      expect(feed).toHaveLength(2);
+      for (const e of feed) {
+        expect(e.kind).toBe('comment');
+        expect(pool).toContain(e.text);
+        expect(e.at).toBeGreaterThan(10);
+        expect(e.at).toBeLessThanOrEqual(13);
+      }
+      expect(feed[0]!.name).not.toBe(feed[1]!.name);
+    });
+  }
+  it("the same warning doesn't come again while its comments are in the feed; after they're gone, or another warning, it does", () => {
+    const feed = updateFeed([], [], 10, 0, null, 'sputter');
+    expect(updateFeed(feed, [], 15, 0, null, 'sputter')).toHaveLength(2); // the first two, nothing new
+    expect(updateFeed(feed, [], 15, 0, null, 'stall')).toHaveLength(4);
+    const gone = Math.max(...feed.map((e) => e.at)) + 8.01;
+    expect(updateFeed(feed, [], gone, 0, null, 'sputter')).toHaveLength(2); // the old ones gone, two new
+    expect(updateFeed(feed, [], gone, 0, null, 'sputter').every((e) => e.at > gone)).toBe(true);
+  });
+});
+
+describe('the queue: news at once, comments one at a time', () => {
+  const BIG = { kind: 'apartment' as const, height: 35 }; // ~20 residents comment
+  const queuedOf = (feed: FeedEntry[]) => feed.filter((e) => e.kind === 'comment').sort((a, b) => a.at - b.at);
+  it('a big block: its comments come one at a time, at least 0.5 s apart, in order, none before its time', () => {
+    const hit = landing({ id: 5, home: BIG });
+    const natural = commentsFor(hit, 10);
+    expect(natural.length, 'precondition: a big block').toBeGreaterThanOrEqual(15);
+    const queued = queuedOf(updateFeed([], [hit], 10));
+    expect(queued.map((e) => e.text)).toEqual(natural.map((c) => c.text));
+    queued.forEach((e, i) => {
+      expect(e.at, `comment ${i}`).toBeGreaterThanOrEqual(natural[i]!.at);
+      if (i > 0) expect(e.at - queued[i - 1]!.at, `comment ${i}`).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    });
+  });
+  it('news shows at once, ahead of the queue: points, FUEL DROP, a lost streak', () => {
+    let feed = updateFeed([], [landing({ id: 5, home: BIG })], 10);
+    const miss = landing({ id: 6, outcome: 'miss', points: -1, home: undefined });
+    feed = updateFeed(feed, [miss], 11, 3, 'drop');
+    for (const text of [feedLine(miss), 'Streak of 3 lost', 'FUEL DROP!']) {
+      expect(feed.find((e) => e.text === text)?.at, text).toBe(11);
+    }
+    expect(showFeed(feed, 11).slice(-3).map((e) => e.text)).toEqual([feedLine(miss), 'Streak of 3 lost', 'FUEL DROP!']);
+  });
+  it("a later landing's comments wait behind the earlier ones", () => {
+    let feed = updateFeed([], [landing({ id: 5, home: BIG })], 10);
+    const firstLast = Math.max(...queuedOf(feed).map((e) => e.at));
+    feed = updateFeed(feed, [landing({ id: 6, home: { kind: 'house', height: 10 } })], 11);
+    const second = feed.filter((e) => e.kind === 'comment' && e.id === 6);
+    expect(second.length).toBeGreaterThan(0);
+    for (const e of second) expect(e.at).toBeGreaterThanOrEqual(firstLast + 0.5 - 1e-9);
+  });
+  it('waiting comments keep their place as time goes on (no reshuffling)', () => {
+    const feed = updateFeed([], [landing({ id: 5, home: BIG })], 10);
+    let later = feed;
+    for (let t = 10.5; t <= 14; t += 0.5) later = updateFeed(later, [], t);
+    const before = queuedOf(feed).filter((e) => e.at > 14).map((e) => [e.text, e.at]);
+    const after = queuedOf(later).filter((e) => e.at > 14).map((e) => [e.text, e.at]);
+    expect(after).toEqual(before);
+  });
+  it('at most 20 wait: the oldest waiting are skipped, the newest kept', () => {
+    const blocks = [5, 6, 7].map((id) => landing({ id, home: BIG }));
+    const feed = updateFeed([], blocks, 10);
+    const waiting = feed.filter((e) => e.kind === 'comment' && e.at > 10);
+    expect(waiting).toHaveLength(20);
+    const last = commentsFor(blocks[2]!, 10).map((c) => c.text);
+    expect(waiting.filter((e) => e.id === 7).map((e) => e.text), 'all of the newest block').toEqual(last);
+  });
+  it("the engine warnings don't wait: with 20 in the queue, they still come within 3 s", () => {
+    const blocks = [5, 6, 7].map((id) => landing({ id, home: BIG }));
+    const feed = updateFeed(updateFeed([], blocks, 10), [], 10.5, 0, null, 'sputter');
+    const warnings = feed.filter((e) => POOLS.sputter.includes(e.text));
+    expect(warnings).toHaveLength(2);
+    for (const e of warnings) expect(e.at).toBeLessThanOrEqual(13.5);
   });
 });

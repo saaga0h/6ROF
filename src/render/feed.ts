@@ -4,7 +4,9 @@
 // each points line, residents' or passers-by's comments trickle in
 // (comments.ts); the feed holds them until their time comes.
 import { MAX_STREAK } from '../sim/config';
-import { commentsFor } from './comments';
+import { commentsFor, engineComments, type EngineNews } from './comments';
+import { SPUTTER } from '../sim/config';
+import type { Sleigh } from '../sim/flight';
 import type { Scored } from '../sim/presents';
 import type { CanisterNews } from '../sim/run';
 import { CANISTER_FUEL } from '../sim/config';
@@ -12,14 +14,18 @@ import { CANISTER_FUEL } from '../sim/config';
 export interface FeedEntry {
   kind: 'score' | 'comment' | 'lost' | 'fuel';
   name?: string; // who commented
+  about?: EngineNews; // a viewer's comment on the engine
+  due?: number; // a queued comment's own time; it shows at `at`, no sooner
   id: number; // the present's
   text: string;
   points: number;
   at: number; // game time it landed, s
 }
 
-const FEED_LIFE = 6; // seconds a line stays
-const FEED_LINES = 8; // at most this many on screen
+const FEED_LIFE = 8; // seconds a line stays
+const FEED_LINES = 16; // at most this many on screen
+const PACE = 0.5; // s: queued comments come at most this often
+const MAX_WAITING = 20; // queued comments beyond this: the oldest waiting are skipped
 
 const WORDS = {
   chimney: ['Down the chimney!', 'Ho-ho-hole in one!', 'Straight down the flue!', 'Bullseye, Santa style!'],
@@ -39,19 +45,51 @@ export function feedLine(s: Scored): string {
 
 const FUEL_LINES: Record<CanisterNews, string> = { drop: 'FUEL DROP!', caught: `+${CANISTER_FUEL} FUEL`, lost: 'Fuel drop lost' };
 
-// Drop lines older than FEED_LIFE; add each landing's points line and its
-// coming comments, then a "streak lost" line if a streak of 2+ just broke,
-// then a line if a fuel canister dropped, was caught or was lost.
-export function updateFeed(feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0, canister: CanisterNews | null = null): FeedEntry[] {
+// Drop lines older than FEED_LIFE (counted from when they showed). News
+// shows at once: each landing's points line, a "streak lost" line if a streak
+// of 2+ just broke, a line if a fuel canister dropped, was caught or was
+// lost, and viewers on the engine news (not again while they're still in the
+// feed). Residents' and passers-by's comments queue (see queue()).
+export function updateFeed(
+  feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0,
+  canister: CanisterNews | null = null, engine: EngineNews | null = null,
+): FeedEntry[] {
+  const kept = feed.filter((e) => now - e.at <= FEED_LIFE);
+  const sayEngine = engine !== null && !kept.some((e) => e.about === engine);
+  const fresh = scored.flatMap((s) =>
+    commentsFor(s, now).map((c): FeedEntry => ({ kind: 'comment', id: s.id, name: c.name, text: c.text, points: 0, at: c.at, due: c.at })),
+  );
+  const isWaiting = (e: FeedEntry) => e.due !== undefined && e.at > now;
   return [
-    ...feed.filter((e) => now - e.at <= FEED_LIFE),
-    ...scored.flatMap((s): FeedEntry[] => [
-      { kind: 'score', id: s.id, text: feedLine(s), points: s.points, at: now },
-      ...commentsFor(s, now).map((c): FeedEntry => ({ kind: 'comment', id: s.id, name: c.name, text: c.text, points: 0, at: c.at })),
-    ]),
+    ...kept.filter((e) => !isWaiting(e)),
+    ...scored.map((s): FeedEntry => ({ kind: 'score', id: s.id, text: feedLine(s), points: s.points, at: now })),
     ...(lostStreak >= 2 ? [{ kind: 'lost' as const, id: 0, text: `Streak of ${lostStreak} lost`, points: 0, at: now }] : []),
     ...(canister ? [{ kind: 'fuel' as const, id: 0, text: FUEL_LINES[canister], points: 0, at: now }] : []),
+    ...(sayEngine ? engineComments(engine, now).map((c): FeedEntry => ({ kind: 'comment', id: 0, about: engine, name: c.name, text: c.text, points: 0, at: c.at })) : []),
+    ...queue(kept, [...kept.filter(isWaiting), ...fresh], now),
   ];
+}
+
+// The comment queue: first come, first shown, each when its time is due but
+// no sooner than PACE after the one before; at most MAX_WAITING wait (the
+// oldest waiting are skipped). Recomputed every update, it gives the same
+// times again until something new joins.
+function queue(kept: readonly FeedEntry[], waiting: FeedEntry[], now: number): FeedEntry[] {
+  let last = Math.max(-Infinity, ...kept.filter((e) => e.due !== undefined && e.at <= now).map((e) => e.at));
+  return waiting.slice(-MAX_WAITING).map((e) => {
+    last = Math.max(e.due!, last + PACE);
+    return { ...e, at: last };
+  });
+}
+
+// What happened to the engine between two sleigh states, if anything worth
+// a comment: it stalled, the tank ran empty, or it started to sputter (the
+// most serious if several at once).
+export function engineNews(before: Sleigh, after: Sleigh): EngineNews | null {
+  if (before.heat > 0 && after.heat <= 0) return 'stall';
+  if (before.fuel > 0 && after.fuel <= 0) return 'empty';
+  if (before.heat >= SPUTTER && after.heat < SPUTTER) return 'sputter';
+  return null;
 }
 
 // What's on screen: the lines whose time has come, oldest first, the last FEED_LINES.
