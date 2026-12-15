@@ -29,6 +29,7 @@
   out once they've got it).
 - **Sonar:** delivery targets ping; ping rate, stereo and pitch tell distance,
   direction and height. The cat hears it too.
+- **Fuel canisters, the runaway loop:** today every canister gives 30 fuel with no cap, to see how hard it is to keep going. If strong players never run out: canisters that give less each time (half the last), a cap per run, or dawn as a hard time limit.
 - ~~**Snow weight (adversary)**~~ — done on Day 10 as heavy snow, then replaced on Day 11 by the cold engine (boost warms it and burns fuel, cruising cools it, faster high up), which makes the player choose all the time instead of only pushing them down.
   Original note: snow falling from the sky piles onto the sleigh,
   drags it down and finally forces a full stop from the weight.

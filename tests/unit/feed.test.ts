@@ -15,6 +15,9 @@
 //   streak of 2 or more gets its own line, "Streak of N lost", after the miss.
 // - The score reads "SCORE n" (real minus sign), plus " ×N" while a streak of
 //   2 or more is on (N capped at 5, the multiplier).
+// - Fuel canisters (Day 11): a line of their own when one drops ("FUEL
+//   DROP!"), is caught ("+30 FUEL") or is lost ("Fuel drop lost"), after that
+//   step's landings. No news, no line.
 import { describe, expect, it } from 'vitest';
 import { commentsFor } from '../../src/render/comments';
 import { feedLine, scoreText, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
@@ -107,5 +110,22 @@ describe('streak in the feed and the score', () => {
     expect(scoreText(10, 1)).toBe('SCORE 10');
     expect(scoreText(30, 2)).toBe('SCORE 30 ×2');
     expect(scoreText(200, 7)).toBe('SCORE 200 ×5');
+  });
+});
+
+describe('fuel canisters in the feed', () => {
+  it('a drop, a catch and a loss each get their own line, kind "fuel"', () => {
+    for (const [news, text] of [['drop', 'FUEL DROP!'], ['caught', '+30 FUEL'], ['lost', 'Fuel drop lost']] as const) {
+      const shown = showFeed(updateFeed([], [], 5, 0, news), 5);
+      expect(shown.map((e) => [e.kind, e.text])).toEqual([['fuel', text]]);
+    }
+  });
+  it('after the landings of that step', () => {
+    const hit = landing({ id: 2 });
+    const lines = showFeed(updateFeed([], [hit], 5, 0, 'drop'), 5).filter((e) => e.kind !== 'comment');
+    expect(lines.map((e) => e.text)).toEqual([feedLine(hit), 'FUEL DROP!']);
+  });
+  it('no news, no line', () => {
+    expect(updateFeed([], [], 5, 0, null)).toEqual([]);
   });
 });

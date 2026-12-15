@@ -5,6 +5,7 @@ import { aim, stickAim, wrapAngle, type Sleigh } from './sim/flight';
 import { GAME_KEYS, controlsFromKeys } from './sim/input';
 import { predictLanding, type Cannon, type Landing, type Present } from './sim/presents';
 import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
+import { dropCanister, type Canister } from './sim/canister';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
 import { bestText, scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
@@ -224,7 +225,7 @@ function tick() {
   prevPresents = run.cannon.presents;
   if (mouseMode() === 'stick') run = { ...run, sleigh: stickAim(run.sleigh, stickX, stickY, TICK * sensitivity) };
   run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM);
-  feed = updateFeed(feed, run.cannon.scored, run.time, run.cannon.lostStreak);
+  feed = updateFeed(feed, run.cannon.scored, run.time, run.cannon.lostStreak, run.canisterNews);
   updateMarker();
   if (run.over) endRun();
 }
@@ -237,7 +238,7 @@ function drawFeed() {
     .map((e) => {
       const old = now - e.at > 3 ? ' old' : '';
       if (e.kind === 'comment') return `<li class="comment${old}"><span class="who">${e.name}</span> ${e.text}</li>`;
-      const mood = e.kind === 'lost' ? 'lost' : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
+      const mood = e.kind === 'lost' || e.kind === 'fuel' ? e.kind : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
       return `<li class="${mood}${old}">${e.text}</li>`;
     })
     .join('');
@@ -275,7 +276,7 @@ const KEY_LABELS: [string, string][] = [
 function draw(t: number, dt: number) {
   const { sleigh, cannon } = run;
   const shown = { ...cannon, presents: blendPresents(prevPresents, cannon.presents, t), delivered: helpersFor(level).deliveredGlow ? cannon.delivered : [] };
-  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM));
+  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), run.canister);
   const deg = Math.round(((-sleigh.heading * 180) / Math.PI + 360) % 360); // compass: 0 = N, 90 = E
   const speed = sleigh.crashed ? 0 : sleigh.speed;
   const pad = (n: number) => String(Math.round(n)).padStart(3, '0');
@@ -330,6 +331,8 @@ declare global {
       level(): Level;
       wind(): Wind | null; // the wind now, or null where the level has none
       over(): boolean; // the engine stalled and the sleigh is down: the run ended
+      canister(): Canister | null; // a fuel canister in the air (a copy)
+      drop(): void; // ?test only: drop a canister now, as reaching ×3 would
     };
   }
 }
@@ -341,6 +344,14 @@ window.__game = {
   level: () => level,
   wind: () => windNow(),
   over: () => run.over,
+  canister: () => (run.canister ? { ...run.canister } : null),
+  drop() {
+    if (!testMode) throw new Error('drop() needs ?test in the URL');
+    if (run.canister) return;
+    const drops = run.drops + 1;
+    run = { ...run, canister: dropCanister(run.sleigh, city, drops), drops, canisterNews: 'drop' };
+    feed = updateFeed(feed, [], run.time, 0, 'drop');
+  },
   cannon: () => ({ ...run.cannon, presents: run.cannon.presents.map((p) => ({ ...p })), delivered: [...run.cannon.delivered] }),
   advance(ticks) {
     if (!testMode) throw new Error('advance() needs ?test in the URL');

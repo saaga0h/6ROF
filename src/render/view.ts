@@ -9,6 +9,7 @@ import type { Controls, Sleigh } from '../sim/flight';
 import type { Cannon, Landing, Present } from '../sim/presents';
 import type { Air } from '../sim/wind';
 import { boosting } from '../sim/engine';
+import type { Canister } from '../sim/canister';
 import { CELL, CHUTE_DELAY, MAX_PRESENTS, PRESENT_RADIUS, SUPERBLOCK } from '../sim/config';
 import { followCamera, type CameraAim } from './camera';
 import { cityBoxes, type DrawBox, type DrawRoof } from './cityBoxes';
@@ -48,13 +49,15 @@ export interface ViewStats {
   marker: { x: number; y: number; z: number; delivers: boolean } | null; // landing marker, if shown
   smoke: number; // chimney smoke plumes drawn
   flame: Flame; // the sleigh's exhaust flame: the engine heat (size 0 = none)
+  canister: { x: number; y: number; z: number; beam: number } | null; // a fuel canister drawn, and how far its light column reaches above it
 }
 
 export interface View {
   // dt: seconds since the last render, for smoothing (camera lag, banking).
   // marker: where a present fired now would land (only when that helper is on).
   // air: how the air moves (wind, old school): snow and chimney smoke drift with it.
-  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air): void;
+  // canister: a fuel canister in the air, drawn under its light column.
+  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air, canister?: Canister | null): void;
   stats(): ViewStats; // what is being drawn (for tests)
 }
 
@@ -205,6 +208,13 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   for (const mesh of [presentMeshes, chutes, presentLines]) mesh.frustumCulled = false; // few, and they move
   presentMeshes.count = chutes.count = 0;
   scene.add(presentMeshes, chutes, presentLines);
+
+  // A fuel canister: a red can under a parachute, and a light column from it
+  // up into the sky, glowing through the mist so it can be found from afar.
+  const canisterMesh = makeCanister();
+  canisterMesh.visible = false;
+  scene.add(canisterMesh);
+  let shownCanister: ViewStats['canister'] = null;
   const trails = new Map<number, THREE.Vector3[]>(); // present id -> recent positions, newest last
 
   // Landing marker: a cross lying on the surface where a present fired now
@@ -400,10 +410,11 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         roofs: roofs.count, presents: presentMeshes.count, lit: litBuildings.count,
         smoke: plumes,
         flame: { ...flame },
+        canister: shownCanister && { ...shownCanister },
         marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers } : null,
       };
     },
-    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }) {
+    render(sleigh, controls, dt, cannon, marker, air = { x: 0, z: 0 }, canister = null) {
       lastSleigh = { x: sleigh.x, z: sleigh.z };
       const cx = cellOf(sleigh.x);
       const cz = cellOf(sleigh.z);
@@ -417,6 +428,12 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
       drawPresents(cannon?.presents ?? []);
       drawMarker(marker);
       drawSmoke(sleigh, air, dt);
+      canisterMesh.visible = canister !== null;
+      shownCanister = canister && { ...canister, beam: BEAM_HEIGHT };
+      if (canister) {
+        canisterMesh.position.set(canister.x, canister.y, canister.z);
+        (canisterMesh.userData.beam as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.25 + 0.1 * Math.sin(flameTime * 6); // a slow pulse
+      }
 
       // Lean into turns and slides (looks only — not part of the sim).
       let turned = sleigh.heading - lastHeading;
@@ -506,6 +523,27 @@ function makeSleigh(): THREE.Group {
   const cone = new THREE.ConeGeometry(0.35, 1.6, 8).translate(0, 0.8, 0).rotateX(Math.PI / 2);
   g.userData.flame = part(cone, new THREE.MeshBasicMaterial({ color: 0xff8c26, fog: false }), 0, 0, 1.25); // glows through the mist
   g.rotation.order = 'YXZ';
+  return g;
+}
+
+// A fuel canister at its centre: a red can, a parachute above it, and the light column.
+const BEAM_HEIGHT = 160; // m above the canister
+function makeCanister(): THREE.Group {
+  const g = new THREE.Group();
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1, 10), new THREE.MeshLambertMaterial({ color: 0xd8282e, emissive: 0x401010, flatShading: true }));
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.25, 8), new THREE.MeshLambertMaterial({ color: 0xf2c14e, flatShading: true }));
+  cap.position.y = 0.6;
+  const chute = new THREE.Mesh(
+    new THREE.SphereGeometry(CHUTE_SIZE * 1.3, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: 0xff9b4a, side: THREE.DoubleSide, flatShading: true }),
+  );
+  chute.position.y = CHUTE_HEIGHT + 0.4;
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.7, 0.7, BEAM_HEIGHT, 8, 1, true).translate(0, BEAM_HEIGHT / 2, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
+  );
+  g.userData.beam = beam;
+  g.add(can, cap, chute, beam);
   return g;
 }
 

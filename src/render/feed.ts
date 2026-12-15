@@ -6,9 +6,11 @@
 import { MAX_STREAK } from '../sim/config';
 import { commentsFor } from './comments';
 import type { Scored } from '../sim/presents';
+import type { CanisterNews } from '../sim/run';
+import { CANISTER_FUEL } from '../sim/config';
 
 export interface FeedEntry {
-  kind: 'score' | 'comment' | 'lost';
+  kind: 'score' | 'comment' | 'lost' | 'fuel';
   name?: string; // who commented
   id: number; // the present's
   text: string;
@@ -35,9 +37,12 @@ export function feedLine(s: Scored): string {
   return `${signed(s.points)} ${words[(s.id - 1) % words.length]}${streak}`;
 }
 
+const FUEL_LINES: Record<CanisterNews, string> = { drop: 'FUEL DROP!', caught: `+${CANISTER_FUEL} FUEL`, lost: 'Fuel drop lost' };
+
 // Drop lines older than FEED_LIFE; add each landing's points line and its
-// coming comments, then a "streak lost" line if a streak of 2+ just broke.
-export function updateFeed(feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0): FeedEntry[] {
+// coming comments, then a "streak lost" line if a streak of 2+ just broke,
+// then a line if a fuel canister dropped, was caught or was lost.
+export function updateFeed(feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0, canister: CanisterNews | null = null): FeedEntry[] {
   return [
     ...feed.filter((e) => now - e.at <= FEED_LIFE),
     ...scored.flatMap((s): FeedEntry[] => [
@@ -45,6 +50,7 @@ export function updateFeed(feed: readonly FeedEntry[], scored: readonly Scored[]
       ...commentsFor(s, now).map((c): FeedEntry => ({ kind: 'comment', id: s.id, name: c.name, text: c.text, points: 0, at: c.at })),
     ]),
     ...(lostStreak >= 2 ? [{ kind: 'lost' as const, id: 0, text: `Streak of ${lostStreak} lost`, points: 0, at: now }] : []),
+    ...(canister ? [{ kind: 'fuel' as const, id: 0, text: FUEL_LINES[canister], points: 0, at: now }] : []),
   ];
 }
 

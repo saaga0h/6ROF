@@ -10,7 +10,7 @@ Three layers, and data only flows one way:
 | Layer | Where | Job |
 |---|---|---|
 | Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them and ends the run when the engine has stalled and the sleigh is down; `newRun()` starts over. Engine heat and fuel (`src/sim/engine.ts`) are part of the `Sleigh` and change in `step()`. Every tuning number lives in `src/sim/config.ts`. |
-| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. |
+| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. |
 | View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
 The sim never sees a key or a pixel: it only sees a `Controls` object (eight
@@ -28,11 +28,12 @@ flowchart LR
     MAIN -->|"stepRun(run, Controls)"| RUN["src/sim/run.ts<br/>Run: sleigh, cannon, clock;<br/>the end; newRun()"]
     RUN -->|"step(sleigh, Controls)"| FL
     EN["src/sim/engine.ts<br/>heat, fuel, sputter, stall"] -.-> FL
+    RUN -->|"streak reached ×3:<br/>dropCanister(), fall()"| CA["src/sim/canister.ts<br/>fuel canisters"]
     CFG["src/sim/config.ts<br/>all the numbers"] -.-> FL
     RUN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
     CFG -.-> PR
     RUN -.->|"next Run"| MAIN
-    MAIN -->|"state + Controls + Cannon,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>+ flame.ts, draw only"]
+    MAIN -->|"state + Controls + Cannon + canister,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>+ flame.ts, draw only"]
     VIEW --> PX["canvas"]
 ```
 
@@ -209,6 +210,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
 | The cold engine: how fast it warms and cools (and by height), the fuel, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`); used in `substep()` in `flight.ts` |
+| Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
 | What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()`), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
 | Tick rate, pause, HUD text | `src/main.ts` |
@@ -290,7 +292,7 @@ npm ci                     # once (or npm install)
 npm run dev                # http://localhost:5173 — click to fly; ?seed=42 for another city
 ```
 Live build: https://saaga0h.github.io/6ROF/ (deployed from `main` by CI after all tests pass).
-Useful URL flags: `?test` (frozen clock, drive with `window.__game.advance(n)`),
+Useful URL flags: `?test` (frozen clock, drive with `window.__game.advance(n)`; `__game.drop()` drops a fuel canister),
 `?snow=0`, `?mouse=delta|stick`.
 
 **Run the tests**
@@ -302,8 +304,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-15 run: 410
-unit tests in 25 files, ~3 s; 57 e2e tests in 11 files, ~13 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-15 run: 430
+unit tests in 26 files, ~4 s; 59 e2e tests in 12 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -316,10 +318,11 @@ unit tests in 25 files, ~3 s; 57 e2e tests in 11 files, ~13 s locally; all green
 | `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
-| `tests/unit/feed.test.ts` | 14 | feed line format and words per kind, 6 s lifetime, 8 lines on screen, comments shown when due; streak suffix, "streak lost" line, score text |
+| `tests/unit/feed.test.ts` | 17 | feed line format and words per kind, 6 s lifetime, 8 lines on screen, comments shown when due; streak suffix, "streak lost" line, score text; fuel canister lines |
 | `tests/unit/comments.test.ts` | 15 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles |
 | `tests/unit/engine.test.ts` | 21 | engine heat: boost warms, cruising cools (faster high up), stunned cools; fuel: ~40 s of boost, empty tank does nothing; sputtering (weaker, sinks); stalled (no climbing, a gentle glide, boost revives it with fuel) |
-| `tests/unit/run.test.ts` | 15 | a new run (warm, full tank), a tick of the run, the end (stalled + down, fuel or not), nothing moves after; pacing (never boosting ~2 min, 1 s in 4 ~4, held boost sooner, low outlasts high); best score |
+| `tests/unit/run.test.ts` | 23 | a new run (warm, full tank), a tick of the run, the end (stalled + down, fuel or not), nothing moves after; pacing (never boosting ~2 min, 1 s in 4 ~4, held boost sooner, low outlasts high); fuel canisters (dropped on reaching ×3, one at a time, caught within 4 m: +30 fuel and warm, lost on landing); best score |
+| `tests/unit/canister.test.ts` | 9 | where a canister drops (cone ahead, 60 m up, same seed same spot), 10 s of falling in the real city, falling and drifting, landing on street or rooftop; reachable by a sleigh flying at it (90 drops) |
 | `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
@@ -331,6 +334,7 @@ unit tests in 25 files, ~3 s; 57 e2e tests in 11 files, ~13 s locally; all green
 | `tests/e2e/pause.spec.ts` | 3 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return |
 | `tests/e2e/restart.spec.ts` | 5 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels; NEW RUN and level change mid-run |
 | `tests/e2e/engine.spec.ts` | 2 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled |
+| `tests/e2e/canister.spec.ts` | 2 | a drop (via `__game.drop()`, ?test only): feed line, canister and light column drawn; caught with real keys (+30 FUEL, warm), or lost |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 
 When you change a movement rule: work out the new expected numbers on paper

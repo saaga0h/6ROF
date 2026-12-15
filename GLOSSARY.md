@@ -78,11 +78,20 @@ and blue when cold, flickering when it sputters, gone when it stalls).
 - In code: `Sleigh.heat`, `src/sim/engine.ts`; the flame is `src/render/flame.ts`.
 - Not: temperature, overheat, snow weight (that was Day 10's ending, now gone).
 
-**Fuel**: what boost burns. A run starts with a full tank (100) and there is no
-more (fuel canisters come later). Cruising burns none. With an empty tank boost
+**Fuel**: what boost burns. A run starts with a full tank (100); more only
+comes in fuel canisters. Cruising burns none. With an empty tank boost
 does nothing: no speed, no warmth, so the engine cools down for good. Shown as
 FUEL under the score, the only gauge.
 - In code: `Sleigh.fuel`.
+
+**Fuel canister**: a reward for a streak. Every time the streak reaches ×3, a
+canister drops by parachute somewhere ahead of the sleigh, off to one side,
+under a **light column** that shows where it is. Fly into it in mid-air to
+**catch** it: +30 fuel (up to a full tank) and a warm engine at once. If it
+lands (on the street or a rooftop) it is **lost**. Only one at a time; the
+feed tells when one drops, is caught or is lost.
+- In code: `Canister`, `dropCanister()` and `fall()` in `src/sim/canister.ts`; `Run.canister`.
+- Not: power-up, pickup, crate, bonus (the score has bonuses; this is fuel).
 
 **Run**: one game, from takeoff until the engine stalls and the sleigh is down on
 the street or the ground (the **end**). **Fly again** starts a new run: score 0, no presents, a fresh sleigh.

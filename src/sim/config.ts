@@ -122,3 +122,13 @@ export const COOL_HIGH = 3 / 200; // …and at the ceiling (straight line betwee
 export const SPUTTER = 0.25; // below this heat the engine sputters (weaker), at 0 it stalls
 export const GLIDE_SPEED = 18; // m/s: a stalled sleigh slows to this
 export const GLIDE_SINK = 4; // m/s: a stalled sleigh sinks this fast (less while it only sputters)
+
+// Fuel canisters (Day 11): a reward for a streak; see src/sim/canister.ts.
+export const DROP_STREAK = 3; // reaching this streak drops one
+export const CANISTER_FUEL = 30; // fuel in one (the tank still holds at most FUEL_TANK)
+export const CATCH_RADIUS = 4; // m, sleigh centre to canister centre
+export const CANISTER_RADIUS = 0.5; // m: it lands when this touches the ground or a rooftop
+export const DROP_HEIGHT = 60; // m above the ground where it drops
+export const DROP_ANGLE = [Math.PI / 6, Math.PI / 2] as const; // off the nose, left or right
+export const DROP_DISTANCE = [60, 150] as const; // m over the ground from the sleigh
+export const MIN_FALL = 10; // s: it never drops where it would land sooner
