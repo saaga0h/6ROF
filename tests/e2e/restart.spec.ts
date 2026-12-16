@@ -6,9 +6,12 @@
 //   air, an empty feed, a fresh sleigh (warm, a full tank), flying again;
 // - the best score stays visible (under the score) across new runs and
 //   reloads, kept per level; there is none to show before a run has ended;
+// - the game open in two tabs (Day 12 bug): a run never lowers the best that
+//   another tab saved meanwhile, and a tab's BEST follows the other tab's
+//   new best right away, still flying (only for the level it's on);
 // - mid-run, the pause screen has a NEW RUN button, and picking another
 //   level there starts a new run too (a score never mixes levels).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 test.setTimeout(120_000); // a run is ~2 minutes of game time (~7000 ticks)
 
@@ -89,6 +92,45 @@ test('the best score stays visible across new runs and reloads, per level', asyn
   await page.goto('/?test&seed=1225&snow=0&level=easy');
   await page.waitForFunction(() => window.__game !== undefined);
   await expect(page.locator('#best')).toBeHidden(); // easy has its own best: none yet
+});
+
+// Two tabs share the browser's storage: two pages in one context. Tab B ends
+// a run without firing (score 0); tab A, open since before that, ends one with
+// misses (below 0).
+async function twoTabs(context: BrowserContext) {
+  const [a, b] = [await context.newPage(), await context.newPage()];
+  const errors = [...(await open(a)), ...(await open(b))];
+  return { a, b, errors };
+}
+async function flyWithoutFiring(page: Page) {
+  for (let i = 0; i < 18 && !(await isOver(page)); i++) await advance(page, 600);
+  expect(await isOver(page), 'the run ended within 3 minutes').toBe(true);
+  expect((await cannon(page)).score, 'precondition: never fired, score 0').toBe(0);
+}
+
+test('two tabs: a lower score in one never overwrites the higher best the other saved meanwhile', async ({ context }) => {
+  const { a, b, errors } = await twoTabs(context);
+  await flyWithoutFiring(b);
+  await flyUntilOver(a);
+  expect((await cannon(a)).score, 'precondition: below the other tab\'s 0').toBeLessThan(0);
+  await expect(a.locator('#over-best'), 'not a new best').toHaveText('BEST 0');
+  await expect(a.locator('#best')).toHaveText('BEST 0');
+  await a.reload();
+  await a.waitForFunction(() => window.__game !== undefined);
+  await expect(a.locator('#best')).toHaveText('BEST 0');
+  expect(errors).toEqual([]);
+});
+
+test('two tabs: a new best in one shows in the other right away, still flying, on the same level only', async ({ context }) => {
+  const { a, b, errors } = await twoTabs(context);
+  const easy = await context.newPage();
+  errors.push(...(await open(easy, '?test&seed=1225&snow=0&level=easy')));
+  await advance(a, 60);
+  await flyWithoutFiring(b);
+  await expect(a.locator('#best')).toHaveText('BEST 0');
+  expect(await isOver(a), 'A still flying').toBe(false);
+  await expect(easy.locator('#best'), 'easy has its own best').toBeHidden();
+  expect(errors).toEqual([]);
 });
 
 // Mid-run: on the real clock, like tests/e2e/pause.spec.ts (pausing is off in ?test).

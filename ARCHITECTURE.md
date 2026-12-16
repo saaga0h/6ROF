@@ -213,7 +213,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
 | The cold engine: how fast it warms and cools (and by height), the fuel, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`); used in `substep()` in `flight.ts` |
 | Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
-| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()`), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
+| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
 | Tick rate, pause, HUD text | `src/main.ts` |
 
@@ -307,7 +307,7 @@ npm run test:all                           # typecheck + unit + e2e — what CI 
 ```
 
 **Tests that guard sleigh movement and presents** (counts from the 2026-12-15 run: 445
-unit tests in 26 files, ~4 s; 61 e2e tests in 12 files, ~14 s locally; all green):
+unit tests in 26 files, ~4 s; 63 e2e tests in 12 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -334,7 +334,7 @@ unit tests in 26 files, ~4 s; 61 e2e tests in 12 files, ~14 s locally; all green
 | `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, deliveries for fuel) |
-| `tests/e2e/restart.spec.ts` | 5 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels; NEW RUN and level change mid-run |
+| `tests/e2e/restart.spec.ts` | 7 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels, and in two tabs (never lowered, shown live); NEW RUN and level change mid-run |
 | `tests/e2e/engine.spec.ts` | 3 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled; a sputtering engine gets viewers' comments |
 | `tests/e2e/canister.spec.ts` | 2 | a drop (via `__game.drop()`, ?test only): feed line, canister and light column drawn; caught with real keys (+30 FUEL, warm), or lost |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |

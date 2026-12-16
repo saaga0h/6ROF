@@ -99,6 +99,12 @@ function showBest() {
   bestHud.hidden = best === null;
   if (best !== null) bestHud.textContent = bestText(best);
 }
+// The game open in another tab saved a new best for this level: show it now.
+addEventListener('storage', (e) => {
+  if (e.key !== bestKey()) return;
+  best = storedBest();
+  showBest();
+});
 showLevel();
 showBest();
 updateMarker();
@@ -153,6 +159,7 @@ function newRunNow() {
 function endRun() {
   running = false;
   held.clear();
+  best = storedBest(); // another tab may have saved a higher one meanwhile
   const newBest = best === null || run.cannon.score > best;
   best = bestAfter(best, run.cannon.score);
   try { localStorage.setItem(bestKey(), String(best)); } catch { /* fine */ }

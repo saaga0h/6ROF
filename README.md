@@ -55,7 +55,7 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 
 **Fuel canisters** (Day 11, round 2): a reward for a streak. Every time the streak reaches ×3, a canister drops by parachute somewhere ahead of you, off to one side, under a light column you can see from afar (the feed says FUEL DROP!). Fly into it in mid-air: +30 fuel and a warm engine at once, even a stalled one. If it lands, it's lost. Chasing it costs time, and the streak wears down while you do. Only one at a time.
 
-**Runs** (Day 10): the end screen shows the final score and **FLY AGAIN**, which starts a new run without reloading (score 0, no presents, a fresh sleigh). Mid-run, the pause screen has **NEW RUN**, and picking another level starts a new run too, so a score never mixes levels. The **best score** shows under the score, per level, and stays across runs and reloads (kept in the browser).
+**Runs** (Day 10): the end screen shows the final score and **FLY AGAIN**, which starts a new run without reloading (score 0, no presents, a fresh sleigh). Mid-run, the pause screen has **NEW RUN**, and picking another level starts a new run too, so a score never mixes levels. The **best score** shows under the score, per level, and stays across runs and reloads (kept in the browser). With the game open in two tabs, a run never lowers a best the other tab saved, and each tab shows the other's new best right away.
 
 **Working with AI agents:** see `AGENTS.md` — TDD with user checkpoints, and how to write tests that can fail. Crash stun grows with impact speed: 1.75 s at cruise, 3 s at full boost.
   You recover on the spot at 12 m/s, facing your aim (mirrored off the wall if it points into it).
