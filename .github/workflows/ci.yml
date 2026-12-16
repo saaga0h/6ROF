@@ -1,5 +1,6 @@
 # Every push and pull request: typecheck + unit + e2e.
-# A push to main deploys to GitHub Pages, but only after `test` passed.
+# A push to main deploys to GitHub Pages, but only after `test` passed:
+# `build` uploads the site, `deploy` publishes it.
 # Actions are pinned to commit SHAs (tags are mutable); the comment says which release.
 name: CI
 
@@ -38,21 +39,16 @@ jobs:
             test-results/
           if-no-files-found: ignore
 
-  deploy:
+  # Builds the site and uploads it as the Pages artifact. Kept apart from
+  # `deploy`, so a failed deploy can be re-run on its own ("Re-run failed
+  # jobs") without uploading a second artifact into the same run.
+  build:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    # Never two deploys at once; a queued one waits instead of cancelling a live deploy.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
+      pages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,5 +63,21 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
+
+  # Deploys the artifact `build` uploaded; nothing else.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Never two deploys at once; a queued one waits instead of cancelling a live deploy.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
