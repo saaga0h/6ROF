@@ -146,7 +146,7 @@ sequenceDiagram
         M->>F: step(sleigh, controls, 1/60, city)
         F-->>M: next Sleigh (Space changes nothing here)
         M->>G: stepPresents(cannon, sleigh, controls.fire, 1/60, city)
-        Note over G: 1. move every present: arc for CHUTE_DELAY, then parachute<br/>(fall ≤ CHUTE_FALL_SPEED, sideways speed fades by CHUTE_DRAG)<br/>2. touching ground / wall / rooftop / chimney: stop, rest PRESENT_REST<br/>resting on a home's rooftop: add homeKey(home) to delivered<br/>3. remove: rested out, or resting > PRESENT_RANGE from the sleigh<br/>4. Space held and cooldown over: fire (sleigh velocity + MUZZLE_SPEED<br/>along the nose), cooldown = FIRE_INTERVAL; keep MAX_PRESENTS newest
+        Note over G: 1. move every present: arc for CHUTE_DELAY, then parachute<br/>(fall ≤ CHUTE_FALL_SPEED, sideways speed fades by CHUTE_DRAG)<br/>2. touching ground / wall / rooftop / chimney: stop, rest PRESENT_REST<br/>resting on a home's rooftop: add homeKey(home) to delivered<br/>3. remove: rested out, or resting > PRESENT_RANGE from the sleigh<br/>4. Space held and cooldown over: fire (sleigh velocity + MUZZLE_SPEED<br/>along the nose), cooldown = FIRE_INTERVAL, keep MAX_PRESENTS newest
         G-->>M: next Cannon (presents, delivered)
         opt landing-marker helper on (easy)
             M->>G: predictLanding(sleigh, city, delivered)
