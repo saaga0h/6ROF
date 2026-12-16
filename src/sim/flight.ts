@@ -1,7 +1,7 @@
 import type { Building, City } from './city';
 import { groundNormal } from './terrain';
 import { CALM, gustPush, type Air, type Wind } from './wind';
-import { boosting, enginePower, fuelAfter, heatAfter, poweredClimb } from './engine';
+import { boosting, enginePower, fuelAfter, heatAfter, leakAfter, poweredClimb } from './engine';
 import { SUPERBLOCK } from './config';
 import {
   AIM_LEAD, AIR_DRAG, BOUNCE, KNOCK_TIME, CEILING, CELL, CLIMB_RATE, CRASH_ANGLE, CRUISE_SPEED, FLOOR, FUEL_TANK, GLIDE_SPEED, GROUND_FOLLOW,
@@ -233,10 +233,11 @@ function chase(rate: number, error: number, maxRate: number, dt: number): number
 
 function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air): Sleigh {
   if (s.crashed) {
-    // A stunned sleigh's engine keeps cooling; boost does nothing.
+    // A stunned sleigh's engine keeps cooling and leaks fuel; boost does nothing.
     const stunLeft = s.stunLeft - dt;
     const heat = heatAfter(s.heat, false, s.y - groundAt(city, s.x, s.z), dt);
-    return stunLeft > 1e-9 ? { ...s, stunLeft, heat } : recover({ ...s, heat }, city); // epsilon: 105 × 1/60 isn't exactly 1.75
+    const fuel = leakAfter(s.fuel, dt);
+    return stunLeft > 1e-9 ? { ...s, stunLeft, heat, fuel } : recover({ ...s, heat, fuel }, city); // epsilon: 105 × 1/60 isn't exactly 1.75
   }
 
   // Keys swing the aim; the nose chases the aim with limited turn speed.

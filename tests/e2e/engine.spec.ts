@@ -6,6 +6,10 @@
 // - Never boosting, the engine stalls and the run ends: tests/e2e/restart.spec.ts.
 // - When the engine starts to sputter, viewers in the feed remind you to boost
 //   (lists in src/render/comments.ts; when: tests/unit/feed.test.ts).
+// - Day 12, a crash leaks fuel: FUEL counts down while CRASHED! is up, and
+//   stops when the sleigh recovers; the feed says "Fuel leak −n" (grey, like a
+//   lost streak), then 1–2 people on the street notice (rules:
+//   tests/unit/engine.test.ts, feed.test.ts, comments.test.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { POOLS } from '../../src/render/comments';
 
@@ -85,5 +89,37 @@ test('a sputtering engine: viewers in the feed remind you to boost', async ({ pa
   const said = (await page.locator('#feed li.comment').allTextContents()).map((t) => t.slice(t.indexOf(' ') + 1));
   expect(said).toHaveLength(2);
   for (const text of said) expect(POOLS.sputter).toContain(text);
+  expect(errors).toEqual([]);
+});
+
+test('a crash leaks fuel: FUEL counts down while stunned, the feed says so, the street notices', async ({ page }) => {
+  const errors = await open(page);
+  await page.keyboard.down('ArrowDown'); // down to the street
+  await advance(page, 180);
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.down('ArrowRight'); // and into the buildings
+  let hit = await advance(page, 1);
+  for (let t = 0; t < 300 && !hit.crashed; t++) hit = await advance(page, 1);
+  await page.keyboard.up('ArrowRight');
+  expect(hit.crashed, 'precondition: crashed within 5 s of turning').toBe(true);
+  expect(hit.fuel, 'precondition: never boosted').toBe(100);
+
+  const leak = Math.min(hit.fuel, hit.stunLeft * 4);
+  await expect(page.locator('#feed li.leak')).toHaveText(`Fuel leak −${Math.ceil(leak)}`);
+  const midway = await advance(page, Math.floor(hit.stunLeft * 30));
+  expect(midway.crashed).toBe(true);
+  expect(midway.fuel, 'leaking while stunned').toBeLessThan(hit.fuel);
+  await expect(page.locator('#fuel')).toHaveText(`FUEL ${Math.ceil(midway.fuel)}`);
+
+  const after = await advance(page, Math.ceil(hit.stunLeft * 30) + 2);
+  expect(after.crashed, 'recovered').toBe(false);
+  expect(Math.abs(hit.fuel - after.fuel - leak), 'leaked all of it, no more').toBeLessThan(0.1);
+  expect((await advance(page, 60)).fuel, 'then no more').toBe(after.fuel);
+
+  await advance(page, 60); // 3 s and more after the crash: the street has spoken
+  const said = (await page.locator('#feed li.comment').allTextContents()).map((t) => t.slice(t.indexOf(' ') + 1));
+  expect(said.length).toBeGreaterThanOrEqual(1);
+  expect(said.length).toBeLessThanOrEqual(2);
+  for (const text of said) expect(POOLS.leak).toContain(text);
   expect(errors).toEqual([]);
 });

@@ -84,6 +84,13 @@ does nothing: no speed, no warmth, so the engine cools down for good. Shown as
 FUEL under the score, the only gauge.
 - In code: `Sleigh.fuel`.
 
+**Fuel leak**: what a crash costs besides the stun. While the sleigh is
+stunned, fuel drips out steadily (4 a second) until it recovers, so a harder
+hit (a longer stun) leaks more: about 7 at cruise, 12 at full speed. A bounce
+leaks none. The feed says "Fuel leak −n" and people on the street notice.
+- In code: `LEAK_RATE`, `leakAhead()` in `src/sim/engine.ts`; `crashLeak()` in `src/render/feed.ts`.
+- Not: damage, fuel loss (loss is for a fuel canister that lands).
+
 **Fuel canister**: a reward for a streak. Every time the streak reaches ×3, a
 canister drops by parachute somewhere ahead of the sleigh, off to one side,
 under a **light column** that shows where it is. Fly into it in mid-air to

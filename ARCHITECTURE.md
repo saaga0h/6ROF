@@ -209,9 +209,10 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
 | The feed: how long lines stay, how many show, the comment queue (`PACE`, `MAX_WAITING`) | `src/render/feed.ts` (`updateFeed()`, `queue()`, `showFeed()`) |
 | Viewers on the engine: when they speak (sputter, stall, empty) and how often | `engineNews()` and `updateFeed()` in `src/render/feed.ts`; their lines in `POOLS.sputter`, `.stall`, `.empty` in `comments.ts` |
+| A crash's fuel leak in the feed: the "Fuel leak −n" line and the street's comments | `crashLeak()` and `updateFeed()` in `src/render/feed.ts`; `leakComments()` and `POOLS.leak` in `comments.ts`; the leak itself is `leakAhead()` / `LEAK_RATE` in `src/sim/engine.ts` |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
-| The cold engine: how fast it warms and cools (and by height), the fuel, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`); used in `substep()` in `flight.ts` |
+| The cold engine: how fast it warms and cools (and by height), the fuel, a crash's fuel leak, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`, `LEAK_RATE`); used in `substep()` in `flight.ts` |
 | Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
 | What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
@@ -306,8 +307,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-15 run: 445
-unit tests in 26 files, ~4 s; 63 e2e tests in 12 files, ~14 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-16 run: 461
+unit tests in 26 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -320,9 +321,9 @@ unit tests in 26 files, ~4 s; 63 e2e tests in 12 files, ~14 s locally; all green
 | `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
-| `tests/unit/feed.test.ts` | 31 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line, score text; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed |
-| `tests/unit/comments.test.ts` | 17 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles; engine lines say boost, empty-tank lines point at fuel drops |
-| `tests/unit/engine.test.ts` | 21 | engine heat: boost warms, cruising cools (faster high up), stunned cools; fuel: ~40 s of boost, empty tank does nothing; sputtering (weaker, sinks); stalled (no climbing, a gentle glide, boost revives it with fuel) |
+| `tests/unit/feed.test.ts` | 36 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line, score text; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments |
+| `tests/unit/comments.test.ts` | 21 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles; engine lines say boost, empty-tank lines point at fuel drops; the street on a fuel leak (1–2, about the leak, trickling in) |
+| `tests/unit/engine.test.ts` | 27 | engine heat: boost warms, cruising cools (faster high up), stunned cools; fuel: ~40 s of boost, empty tank does nothing; sputtering (weaker, sinks); stalled (no climbing, a gentle glide, boost revives it with fuel); a crash leaks fuel while stunned (4/s, ~7 at cruise, ~12 at full speed, none on a bounce), `leakAhead` |
 | `tests/unit/run.test.ts` | 23 | a new run (warm, full tank), a tick of the run, the end (stalled + down, fuel or not), nothing moves after; pacing (never boosting ~2 min, 1 s in 4 ~4, held boost sooner, low outlasts high); fuel canisters (dropped on reaching ×3, one at a time, caught within 4 m: +30 fuel and warm, lost on landing); best score |
 | `tests/unit/canister.test.ts` | 9 | where a canister drops (cone ahead, 60 m up, same seed same spot), 10 s of falling in the real city, falling and drifting, landing on street or rooftop; reachable by a sleigh flying at it (90 drops) |
 | `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
@@ -335,7 +336,7 @@ unit tests in 26 files, ~4 s; 63 e2e tests in 12 files, ~14 s locally; all green
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, deliveries for fuel) |
 | `tests/e2e/restart.spec.ts` | 7 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels, and in two tabs (never lowered, shown live); NEW RUN and level change mid-run |
-| `tests/e2e/engine.spec.ts` | 3 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled; a sputtering engine gets viewers' comments |
+| `tests/e2e/engine.spec.ts` | 4 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled; a sputtering engine gets viewers' comments; a crash leaks fuel: FUEL counts down while stunned, the feed line, the street's comments |
 | `tests/e2e/canister.spec.ts` | 2 | a drop (via `__game.drop()`, ?test only): feed line, canister and light column drawn; caught with real keys (+30 FUEL, warm), or lost |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 

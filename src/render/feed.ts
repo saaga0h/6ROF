@@ -4,15 +4,16 @@
 // each points line, residents' or passers-by's comments trickle in
 // (comments.ts); the feed holds them until their time comes.
 import { MAX_STREAK } from '../sim/config';
-import { commentsFor, engineComments, type EngineNews } from './comments';
+import { commentsFor, engineComments, leakComments, type Comment, type EngineNews } from './comments';
 import { SPUTTER } from '../sim/config';
 import type { Sleigh } from '../sim/flight';
 import type { Scored } from '../sim/presents';
 import type { CanisterNews } from '../sim/run';
 import { CANISTER_FUEL } from '../sim/config';
+import { leakAhead } from '../sim/engine';
 
 export interface FeedEntry {
-  kind: 'score' | 'comment' | 'lost' | 'fuel';
+  kind: 'score' | 'comment' | 'lost' | 'fuel' | 'leak';
   name?: string; // who commented
   about?: EngineNews; // a viewer's comment on the engine
   due?: number; // a queued comment's own time; it shows at `at`, no sooner
@@ -48,23 +49,29 @@ const FUEL_LINES: Record<CanisterNews, string> = { drop: 'FUEL DROP!', caught: `
 // Drop lines older than FEED_LIFE (counted from when they showed). News
 // shows at once: each landing's points line, a "streak lost" line if a streak
 // of 2+ just broke, a line if a fuel canister dropped, was caught or was
-// lost, and viewers on the engine news (not again while they're still in the
-// feed). Residents' and passers-by's comments queue (see queue()).
+// lost, viewers on the engine news (not again while they're still in the
+// feed), and a crash's fuel leak, if any (`leak`: the fuel it will leak).
+// Residents', passers-by's and the street's comments on a leak queue (see
+// queue()).
 export function updateFeed(
   feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0,
-  canister: CanisterNews | null = null, engine: EngineNews | null = null,
+  canister: CanisterNews | null = null, engine: EngineNews | null = null, leak = 0,
 ): FeedEntry[] {
   const kept = feed.filter((e) => now - e.at <= FEED_LIFE);
   const sayEngine = engine !== null && !kept.some((e) => e.about === engine);
-  const fresh = scored.flatMap((s) =>
-    commentsFor(s, now).map((c): FeedEntry => ({ kind: 'comment', id: s.id, name: c.name, text: c.text, points: 0, at: c.at, due: c.at })),
-  );
+  const queued = (id: number) => (c: Comment): FeedEntry =>
+    ({ kind: 'comment', id, name: c.name, text: c.text, points: 0, at: c.at, due: c.at });
+  const fresh = [
+    ...scored.flatMap((s) => commentsFor(s, now).map(queued(s.id))),
+    ...(leak > 0 ? leakComments(now).map(queued(0)) : []),
+  ];
   const isWaiting = (e: FeedEntry) => e.due !== undefined && e.at > now;
   return [
     ...kept.filter((e) => !isWaiting(e)),
     ...scored.map((s): FeedEntry => ({ kind: 'score', id: s.id, text: feedLine(s), points: s.points, at: now })),
     ...(lostStreak >= 2 ? [{ kind: 'lost' as const, id: 0, text: `Streak of ${lostStreak} lost`, points: 0, at: now }] : []),
     ...(canister ? [{ kind: 'fuel' as const, id: 0, text: FUEL_LINES[canister], points: 0, at: now }] : []),
+    ...(leak > 0 ? [{ kind: 'leak' as const, id: 0, text: `Fuel leak −${Math.ceil(leak)}`, points: 0, at: now }] : []),
     ...(sayEngine ? engineComments(engine, now).map((c): FeedEntry => ({ kind: 'comment', id: 0, about: engine, name: c.name, text: c.text, points: 0, at: c.at })) : []),
     ...queue(kept, [...kept.filter(isWaiting), ...fresh], now),
   ];
@@ -90,6 +97,11 @@ export function engineNews(before: Sleigh, after: Sleigh): EngineNews | null {
   if (before.fuel > 0 && after.fuel <= 0) return 'empty';
   if (before.heat >= SPUTTER && after.heat < SPUTTER) return 'sputter';
   return null;
+}
+
+// The fuel a crash that just happened will leak (between two sleigh states), else 0.
+export function crashLeak(before: Sleigh, after: Sleigh): number {
+  return !before.crashed && after.crashed ? leakAhead(after) : 0;
 }
 
 // What's on screen: the lines whose time has come, oldest first, the last FEED_LINES.

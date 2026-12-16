@@ -71,6 +71,11 @@ export const POOLS = {
     'Somebody take the cannon away 🙈', 'Gifts for everyone, on the road 🛣️😅', 'Present storm warning ⚠️🎁',
     'Spray and pray, Santa? 🙏🎁', 'The reindeer are judging you 🦌😑', 'Did a gift just bounce off a bus? 🚌😂',
   ],
+  leak: [
+    'Is that... fuel on my driveway? ⛽😳', 'Santa is leaking! 🎅💧', 'Smells like rocket fuel out here 👃⛽',
+    'Drip, drip, drip from the sky 💧😮', 'A puddle of fuel on my car?! 🚗💧', 'Ouch, that crash sprang a leak 🔧😬',
+    'Mind the fuel spill, everyone ⚠️⛽', 'Who ordered a fuel puddle? 🙋💧', 'My snowman smells like fuel now ⛄⛽',
+  ],
 };
 
 // How many residents comment, by home size: [fewest, most] and where in its
@@ -100,6 +105,17 @@ export function engineComments(news: EngineNews, now: number): Comment[] {
   const names = [...HANDLES];
   const take = <T>(from: T[]) => from.splice(Math.floor(rand() * from.length), 1)[0]!;
   return [0, 1].map((i) => ({ at: now + (TRICKLE * (i + 1 - rand())) / 2, name: take(names), text: take(lines) }));
+}
+
+// A crash leaks fuel: 1–2 people on the street notice, trickling in over
+// TRICKLE seconds. Picked by the moment of the crash, like engineComments.
+export function leakComments(now: number): Comment[] {
+  const rand = mulberry32(hash3(Math.round(now * 60), 0x6c65616b, 0)); // 'leak'
+  const lines = [...POOLS.leak];
+  const names = [...HANDLES];
+  const take = <T>(from: T[]) => from.splice(Math.floor(rand() * from.length), 1)[0]!;
+  const count = 1 + Math.floor(rand() * 2);
+  return Array.from({ length: count }, (_, i) => ({ at: now + (TRICKLE * (i + 1 - rand())) / count, name: take(names), text: take(lines) }));
 }
 
 export function commentsFor(s: Scored, now: number): Comment[] {

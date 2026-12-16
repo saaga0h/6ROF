@@ -121,6 +121,7 @@ export const COOL_LOW = 1 / 200; // heat per second cruising on the street…
 export const COOL_HIGH = 3 / 200; // …and at the ceiling (straight line between)
 export const SPUTTER = 0.25; // below this heat the engine sputters (weaker), at 0 it stalls
 export const GLIDE_SPEED = 18; // m/s: a stalled sleigh slows to this
+export const LEAK_RATE = 4; // fuel a second a crash leaks, while stunned (Day 12)
 export const GLIDE_SINK = 4; // m/s: a stalled sleigh sinks this fast (less while it only sputters)
 
 // Fuel canisters (Day 11): a reward for a streak; see src/sim/canister.ts.

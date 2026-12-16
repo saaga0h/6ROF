@@ -8,7 +8,7 @@ import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
 import { dropCanister, type Canister } from './sim/canister';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
-import { bestText, engineNews, scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
+import { bestText, crashLeak, engineNews, scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -232,7 +232,7 @@ function tick() {
   prevPresents = run.cannon.presents;
   if (mouseMode() === 'stick') run = { ...run, sleigh: stickAim(run.sleigh, stickX, stickY, TICK * sensitivity) };
   run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM);
-  feed = updateFeed(feed, run.cannon.scored, run.time, run.cannon.lostStreak, run.canisterNews, engineNews(prev, run.sleigh));
+  feed = updateFeed(feed, run.cannon.scored, run.time, run.cannon.lostStreak, run.canisterNews, engineNews(prev, run.sleigh), crashLeak(prev, run.sleigh));
   updateMarker();
   if (run.over) endRun();
 }
@@ -245,7 +245,7 @@ function drawFeed() {
     .map((e) => {
       const old = now - e.at > 5 ? ' old' : '';
       if (e.kind === 'comment') return `<li class="comment${old}"><span class="who">${e.name}</span> ${e.text}</li>`;
-      const mood = e.kind === 'lost' || e.kind === 'fuel' ? e.kind : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
+      const mood = e.kind === 'lost' || e.kind === 'fuel' || e.kind === 'leak' ? e.kind : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
       return `<li class="${mood}${old}">${e.text}</li>`;
     })
     .join('');

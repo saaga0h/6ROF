@@ -33,11 +33,19 @@
 //   "sputter", reaching 0 "stall", the fuel reaching 0 "empty" (the most
 //   serious if several happen at once). The same warning doesn't come again
 //   while its comments are still in the feed; another one does.
+// - Day 12, a crash leaks fuel (tests/unit/engine.test.ts): a quiet news line,
+//   "Fuel leak −n" (n: what the crash will leak, rounded up; kind "leak",
+//   grey like a lost streak), after that step's other news, and 1–2 people on
+//   the street comment (comments.ts), queued like residents' comments.
+//   crashLeak(before, after) tells from two sleigh states: the fuel a crash
+//   that just happened will leak (leakAhead), else 0. Nothing to leak (an
+//   empty tank), no line and no comments.
 import { describe, expect, it } from 'vitest';
-import { commentsFor } from '../../src/render/comments';
-import { engineNews, feedLine, scoreText, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
+import { commentsFor, leakComments } from '../../src/render/comments';
+import { crashLeak, engineNews, feedLine, scoreText, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
 import { POOLS } from '../../src/render/comments';
-import { at } from './helpers';
+import { at, near } from './helpers';
+import { leakAhead } from '../../src/sim/engine';
 import type { Scored } from '../../src/sim/presents';
 
 const landing = (over: Partial<Scored>): Scored => ({ id: 1, outcome: 'rooftop', autofire: false, multiplier: 1, points: 10, x: 0, y: 10.3, z: 0, ...over });
@@ -245,5 +253,46 @@ describe('the queue: news at once, comments one at a time', () => {
     const warnings = feed.filter((e) => POOLS.sputter.includes(e.text));
     expect(warnings).toHaveLength(2);
     for (const e of warnings) expect(e.at).toBeLessThanOrEqual(13.5);
+  });
+});
+
+describe('a crash leaks fuel: in the feed', () => {
+  const hit = at({ crashed: true, stunLeft: 1.8, fuel: 60 });
+  it('crashLeak: a crash that just happened, what it will leak; otherwise 0', () => {
+    near(crashLeak(at({}), hit), leakAhead(hit), 1e-9, 'just crashed');
+    expect(crashLeak(at({}), hit)).toBeGreaterThan(0);
+    expect(crashLeak(hit, { ...hit, stunLeft: 1.7 }), 'still stunned').toBe(0);
+    expect(crashLeak(at({}), at({})), 'flying on').toBe(0);
+    expect(crashLeak(hit, at({})), 'recovered').toBe(0);
+  });
+  it('a quiet line, "Fuel leak −n", rounded up, kind "leak", at once', () => {
+    const shown = showFeed(updateFeed([], [], 5, 0, null, null, 7.2), 5);
+    expect(shown.map((e) => [e.kind, e.text])).toEqual([['leak', 'Fuel leak −8']]);
+  });
+  it('then 1–2 people on the street, from the leak list, queued like residents (within 3 s here)', () => {
+    const feed = updateFeed([], [], 5, 0, null, null, 7.2);
+    const said = feed.filter((e) => e.kind === 'comment');
+    expect(said.map((e) => e.text)).toEqual(leakComments(5).map((c) => c.text));
+    for (const e of said) {
+      expect(e.due, 'queued').toBeDefined();
+      expect(e.at).toBeGreaterThan(5);
+      expect(e.at).toBeLessThanOrEqual(8);
+    }
+  });
+  it('they queue behind earlier comments', () => {
+    const block = updateFeed([], [landing({ id: 5, home: { kind: 'apartment', height: 35 } })], 5);
+    const feed = updateFeed(block, [], 5.5, 0, null, null, 7.2);
+    const street = feed.filter((e) => e.kind === 'comment' && POOLS.leak.includes(e.text));
+    const last = Math.max(...feed.filter((e) => e.kind === 'comment' && !POOLS.leak.includes(e.text)).map((e) => e.at));
+    expect(street.length).toBeGreaterThan(0);
+    for (const e of street) expect(e.at).toBeGreaterThan(last);
+  });
+  it('after the other news of that step: points, then the lost streak, then the leak', () => {
+    const miss = landing({ id: 3, outcome: 'miss', points: -1 });
+    const lines = showFeed(updateFeed([], [miss], 5, 3, null, null, 7.2), 5).filter((e) => e.kind !== 'comment');
+    expect(lines.map((e) => e.text)).toEqual([feedLine(miss), 'Streak of 3 lost', 'Fuel leak −8']);
+  });
+  it('nothing to leak, nothing said', () => {
+    expect(updateFeed([], [], 5, 0, null, null, 0)).toEqual([]);
   });
 });

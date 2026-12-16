@@ -20,8 +20,12 @@
 //   stalls and when the tank runs empty (when: tests/unit/feed.test.ts). They
 //   remind what boost is for: most sputter and stall lines say "boost"; the
 //   empty-tank lines point at fuel drops (deliveries, a streak, canisters).
+// - Day 12, a crash leaks fuel: 1–2 people on the street notice the leak
+//   (every line about it: fuel, a leak, drips, a puddle, the smell). Picked
+//   by the moment of the crash, so the same moment gets the same lines;
+//   different people, trickling in over ~3 s (when: tests/unit/feed.test.ts).
 import { describe, expect, it } from 'vitest';
-import { HANDLES, POOLS, commentsFor, residents, type Home } from '../../src/render/comments';
+import { HANDLES, POOLS, commentsFor, leakComments, residents, type Home } from '../../src/render/comments';
 import type { Scored } from '../../src/sim/presents';
 
 const HOUSE: Home = { kind: 'house', height: 10 };
@@ -141,5 +145,38 @@ describe('the engine in the chat: what boost is for', () => {
   });
   it('an empty tank: every line points at fuel drops (deliveries, a streak, a canister, fuel)', () => {
     expect(says(POOLS.empty, /deliver|streak|canister|fuel/i)).toBe(1);
+  });
+});
+
+describe('a crash leaks fuel: the street notices', () => {
+  const MOMENTS = Array.from({ length: 200 }, (_, i) => 10 + i * 0.37);
+  it('every line is about the leak: fuel, a leak, drips, a puddle, the smell', () => {
+    for (const t of POOLS.leak) expect(t, t).toMatch(/fuel|leak|drip|puddle|spill|smell/i);
+  });
+  it('1–2 people, both counts happen, from the leak list, different people', () => {
+    const counts = new Set<number>();
+    for (const now of MOMENTS) {
+      const said = leakComments(now);
+      counts.add(said.length);
+      for (const c of said) {
+        expect(POOLS.leak).toContain(c.text);
+        expect(HANDLES).toContain(c.name);
+      }
+      expect(new Set(said.map((c) => c.name)).size).toBe(said.length);
+    }
+    expect([...counts].sort()).toEqual([1, 2]);
+  });
+  it('they trickle in within 3 s after the crash, in order, none at the crash itself', () => {
+    for (const now of MOMENTS) {
+      const times = leakComments(now).map((c) => c.at);
+      for (const t of times) {
+        expect(t).toBeGreaterThan(now);
+        expect(t).toBeLessThanOrEqual(now + 3);
+      }
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+    }
+  });
+  it('the same moment, the same comments', () => {
+    expect(leakComments(42.5)).toEqual(leakComments(42.5));
   });
 });

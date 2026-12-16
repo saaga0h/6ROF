@@ -2,7 +2,9 @@
 // fuel; cruising cools it, faster high up than low among the buildings. A
 // cold-ish engine sputters (weaker climbing, drifting down); a cold one
 // stalls and the sleigh glides down. Boost brings it back while there's fuel.
-import { BOOST_HEAT, CEILING, COOL_HIGH, COOL_LOW, FUEL_BURN, GLIDE_SINK, SPUTTER } from './config';
+// A crash leaks fuel while the sleigh is stunned (Day 12).
+import { BOOST_HEAT, CEILING, COOL_HIGH, COOL_LOW, FUEL_BURN, GLIDE_SINK, LEAK_RATE, SPUTTER } from './config';
+import type { Sleigh } from './flight';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -18,6 +20,12 @@ export function heatAfter(heat: number, boost: boolean, height: number, dt: numb
 export function fuelAfter(fuel: number, boost: boolean, dt: number): number {
   return boost ? Math.max(0, fuel - FUEL_BURN * dt) : fuel;
 }
+
+// Fuel after dt stunned: it drips out at LEAK_RATE.
+export const leakAfter = (fuel: number, dt: number) => Math.max(0, fuel - LEAK_RATE * dt);
+
+// What a stunned sleigh will still lose before it recovers (0 if not stunned).
+export const leakAhead = (s: Sleigh) => (s.crashed ? Math.min(s.fuel, s.stunLeft * LEAK_RATE) : 0);
 
 // How much of the engine's power is left: 1 from SPUTTER up, down to 0 when cold.
 export const enginePower = (heat: number) => clamp(heat / SPUTTER, 0, 1);
