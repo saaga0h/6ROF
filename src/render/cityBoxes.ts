@@ -45,6 +45,7 @@ const FAMILY: Record<BuildingKind, number[]> = {
 export const CHIMNEY_COLOUR = 0x8a3b2e; // brick
 export const ROOF_COLOURS = [0x4a3236, 0x3e3a44, 0x553a30]; // dark tile and slate
 export const DELIVERED_COLOUR = 0xffc35a; // warm window glow: this home got its present
+export const VIEW_CELLS = 5; // the view draws blocks this many cells around the sleigh
 
 export function cityBoxes(
   city: City, cx: number, cz: number, radius: number, delivered: ReadonlySet<string> = new Set(),

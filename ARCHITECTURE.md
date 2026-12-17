@@ -35,7 +35,7 @@ flowchart LR
     RUN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
     CFG -.-> PR
     RUN -.->|"next Run"| MAIN
-    MAIN -->|"state + Controls + Cannon + canister,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>+ flame.ts, draw only"]
+    MAIN -->|"state + Controls + Cannon + canister,<br/>once per screen refresh"| VIEW["src/render/view.ts: scene + chase camera<br/>parts: ground, buildings, smoke, sleigh,<br/>presents, canister, marker (one file each)<br/>draw only"]
     VIEW --> PX["canvas"]
     LV["src/sim/levels.ts + wind.ts<br/>helpers per level, wind on old school"] -.-> MAIN
     MAIN -->|"each tick: updateFeed(feed, now,<br/>newsOf(prev, run))"| FEED["src/render/feed.ts + comments.ts<br/>the feed and its comments"]
@@ -95,7 +95,7 @@ sequenceDiagram
         M->>I: controlsFromKeys(held)
         I-->>M: Controls (left / right)
         M->>F: step(sleigh, controls, 1/60, city)
-        Note over F: fly(): ← → swing the aim at TURN_RATE<br/>nose chases the aim: turn rate ≤ LATERAL_ACCEL ÷ speed<br/>pitch chases the aim's pitch (only the mouse moves it)<br/>then move; underCeiling(), onGround(), offBuildings()
+        Note over F: fly(): ← → swing the aim at TURN_RATE<br/>nose chases the aim: turn rate ≤ LATERAL_ACCEL ÷ speed<br/>pitch chases the aim's pitch (only the mouse moves it)<br/>then move, then underCeiling(), onGround(), offBuildings()
         F-->>M: next Sleigh (heading, pitch, x, y, z)
     end
 
@@ -215,9 +215,11 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | The shape of buildings, pointed roofs and chimneys for collisions | `buildingContact()` in `src/sim/collide.ts` (shared by the sleigh, presents and canisters); `clamp`, `wrapAngle`, `Vec` in `src/sim/math.ts`; `groundAt()` in `src/sim/city.ts` |
 | Which key does what | `src/sim/input.ts` — `GAME_KEYS` and `controlsFromKeys()` |
 | Mouse feel (sensitivity, delta vs. stick) | `aim()` / `stickAim()` in `src/sim/flight.ts`; mode switching in `src/main.ts` |
-| How it looks while moving (camera, banking) | `src/render/camera.ts`, `view.render()` in `src/render/view.ts` |
+| How it looks while moving (camera, banking) | `src/render/camera.ts` and `follow()` in `src/render/view.ts`; banking in `src/render/sleigh.ts` |
+| Adding something to draw | a new part in `src/render/` like `marker.ts` (an `object` for the scene and a `draw()`), added and drawn in `createView()` in `view.ts`; anything tests need goes in `ViewStats` |
 | How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
-| How presents and delivered homes look (parachute, trail, glow) | `drawPresents()` in `src/render/view.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `view.ts` |
+| How presents and delivered homes look (parachute, trail, glow) | `src/render/presents.ts`; the landing marker in `src/render/marker.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `src/render/buildings.ts` |
+| How the city and the ground are drawn (boxes, outlines, roofs, terrain, street lines, how far) | `src/render/buildings.ts`, `src/render/ground.ts`; which boxes and `VIEW_CELLS` in `src/render/cityBoxes.ts`; the sky dome and stars in `src/render/sky.ts` |
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
 | Feed words (points lines, fuel lines) | `WORDS`, `FUEL_LINES` in `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
@@ -227,11 +229,11 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Viewers on the engine: when they speak (sputter, stall, empty) and how often | `engineNews()` and `updateFeed()` in `src/render/feed.ts`; their lines in `POOLS.sputter`, `.stall`, `.empty` in `comments.ts` |
 | A crash's fuel leak in the feed: the "Fuel leak −n" line and the street's comments | `crashLeak()` and `updateFeed()` in `src/render/feed.ts`; `leakComments()` and `POOLS.leak` in `comments.ts`; the leak itself is `leakAhead()` / `LEAK_RATE` in `src/sim/engine.ts` |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
-| Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
+| Chimney smoke, snow drift | `src/render/smoke.ts`, `stepSnow()` in `src/render/snow.ts` |
 | The cold engine: how fast it warms and cools (and by height), the fuel, a crash's fuel leak, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`, `LEAK_RATE`); used in `fly()` and `stunned()` in `flight.ts` |
-| Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
+| Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `src/render/canister.ts` |
 | What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), kept with `load()` / `save()` from `src/storage.ts`, layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
-| How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
+| How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/sleigh.ts` |
 | Tick rate | `SIM_HZ` in `src/sim/config.ts` |
 | Pause | `src/main.ts` (`pause()`, `start()`) |
 | HUD text (score, best, fuel, ALT / HDG / SPD, the keys line, CRASHED!) | `src/render/hud.ts`; put on the page in `draw()` in `src/main.ts` |
@@ -326,8 +328,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-16 run: 461
-unit tests in 26 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-17 run: 485
+unit tests in 29 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -340,7 +342,10 @@ unit tests in 26 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green
 | `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
-| `tests/unit/feed.test.ts` | 36 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line, score text; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments |
+| `tests/unit/feed.test.ts` | 40 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments; a tick's news read off the run (`newsOf`), the list's HTML (`feedHtml`) |
+| `tests/unit/hud.test.ts` | 10 | SCORE / BEST / FUEL text; ALT / HDG / SPD (compass points, height above a hill, 0 while crashed); the keys line; CRASHED! |
+| `tests/unit/blend.test.ts` | 7 | drawing between ticks: halfway, the heading the short way, exactly the latest at t ≥ 1, no blend across a crash or a jump; presents by id |
+| `tests/unit/storage.test.ts` | 3 | the browser's storage: save and load; blocked or missing storage never throws |
 | `tests/unit/comments.test.ts` | 21 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles; engine lines say boost, empty-tank lines point at fuel drops; the street on a fuel leak (1–2, about the leak, trickling in) |
 | `tests/unit/engine.test.ts` | 27 | engine heat: boost warms, cruising cools (faster high up), stunned cools; fuel: ~40 s of boost, empty tank does nothing; sputtering (weaker, sinks); stalled (no climbing, a gentle glide, boost revives it with fuel); a crash leaks fuel while stunned (4/s, ~7 at cruise, ~12 at full speed, none on a bounce), `leakAhead` |
 | `tests/unit/run.test.ts` | 23 | a new run (warm, full tank), a tick of the run, the end (stalled + down, fuel or not), nothing moves after; pacing (never boosting ~2 min, 1 s in 4 ~4, held boost sooner, low outlasts high); fuel canisters (dropped on reaching ×3, one at a time, caught within 4 m: +30 fuel and warm, lost on landing); best score |

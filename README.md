@@ -67,8 +67,8 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 |---|---|
 | `src/sim/` | The game rules. Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next state. |
 | `src/sim/config.ts` | Every rule number in one place (speeds, ceiling, city grid). |
-| `src/render/view.ts` | three.js view. Reads sim state, never changes it. |
-| `src/main.ts` | Wiring: keyboard → controls, fixed 60 Hz clock → `step`, state → view + HUD. |
+| `src/render/` | three.js view. Reads sim state, never changes it. `view.ts` sets up the scene and camera; each thing drawn (ground, buildings, sleigh, presents, …) is its own file. HUD and feed text: `hud.ts`, `feed.ts`. |
+| `src/main.ts` | Wiring only: keyboard → controls, fixed 60 Hz clock → `stepRun`, state → view + HUD. |
 
 ## Tests
 

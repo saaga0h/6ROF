@@ -114,4 +114,4 @@ Drawing never changes the game.
 - The test hook `window.__game.advance(ticks)` runs that many ticks and then draws one frame.
 - E2e tests hold keys with `holdTicks(page, keys, ticks)`.
 - The unit `hold(sleigh, controls, seconds)` steps once per tick (60 per second unless a test passes another `hz`, to show the result doesn't depend on the rate).
-- "Frame" also means a building's own coordinate frame, used for turned buildings (`flight.ts`, `city.ts`, `oldtown.ts`, `view.ts`). That meaning is unrelated.
+- "Frame" also means a building's own coordinate frame, used for turned buildings (`collide.ts`, `city.ts`, `oldtown.ts`, `render/buildings.ts`). That meaning is unrelated.
