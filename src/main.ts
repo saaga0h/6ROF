@@ -2,14 +2,16 @@
 import { createCity } from './sim/city';
 import { SIM_HZ } from './sim/config';
 import { aim, stickAim, type Sleigh } from './sim/flight';
-import { wrapAngle } from './sim/math';
 import { GAME_KEYS, controlsFromKeys } from './sim/input';
 import { predictLanding, type Cannon, type Landing, type Present } from './sim/presents';
 import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
 import { dropCanister, type Canister } from './sim/canister';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
-import { bestText, feedHtml, newsOf, scoreText, updateFeed, type FeedEntry } from './render/feed';
+import { feedHtml, newsOf, updateFeed, type FeedEntry } from './render/feed';
+import { bannerText, bestText, flightText, fuelText, keysText, scoreText } from './render/hud';
+import { blendPresents, blendSleigh } from './render/blend';
+import { load, save } from './storage';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -51,22 +53,20 @@ const held = new Set<string>();
 // "delta": pointer locked, mouse movement turns the nose directly (like Descent).
 // "stick": no lock (refused or not supported), cursor offset from the centre sets a turn rate.
 let locked = false;
-const mouseMode = () => (forcedMouse === 'delta' || forcedMouse === 'stick' ? forcedMouse : locked ? 'delta' : 'stick');
+const mouseMode = (): 'delta' | 'stick' => (forcedMouse === 'delta' || forcedMouse === 'stick' ? forcedMouse : locked ? 'delta' : 'stick');
 let stickX = 0; // cursor offset from the view centre, -1..1
 let stickY = 0;
 let lastMouseMove = -Infinity; // for the HUD's mouse-activity dot
 
 const SENS_KEY = 'sleigh-descent.sensitivity';
 let sensitivity = 1.5;
-try { sensitivity = Number(localStorage.getItem(SENS_KEY)) || sensitivity; } catch { /* no storage: default */ }
+sensitivity = Number(load(SENS_KEY)) || sensitivity;
 
 // ---- difficulty ----
 // A level is a set of helpers (src/sim/levels.ts). ?level= wins, then the
 // choice remembered from the start screen, then hard.
 const LEVEL_KEY = '6rof.level';
-let storedLevel: string | null = null;
-try { storedLevel = localStorage.getItem(LEVEL_KEY); } catch { /* no storage: default */ }
-let level: Level = levelFrom(params.get('level'), storedLevel);
+let level: Level = levelFrom(params.get('level'), load(LEVEL_KEY));
 let marker: Landing | undefined; // where a present fired now would land (landing-marker helper)
 const levelButtons = [...document.querySelectorAll<HTMLButtonElement>('#levels button')];
 function showLevel() {
@@ -81,7 +81,7 @@ for (const b of levelButtons) {
     const picked = levelFrom(b.dataset.level ?? null, null);
     if (picked === level) return;
     level = picked;
-    try { localStorage.setItem(LEVEL_KEY, level); } catch { /* fine */ }
+    save(LEVEL_KEY, level);
     showLevel();
     best = storedBest();
     showBest();
@@ -92,9 +92,7 @@ for (const b of levelButtons) {
 // ---- best score ----
 // The highest final score of a run, per level, kept in the browser.
 const bestKey = () => `6rof.best.${level}`;
-function storedBest(): number | null {
-  try { return bestFrom(localStorage.getItem(bestKey())); } catch { return null; }
-}
+const storedBest = () => bestFrom(load(bestKey()));
 let best = storedBest();
 function showBest() {
   bestHud.hidden = best === null;
@@ -163,7 +161,7 @@ function endRun() {
   best = storedBest(); // another tab may have saved a higher one meanwhile
   const newBest = best === null || run.cannon.score > best;
   best = bestAfter(best, run.cannon.score);
-  try { localStorage.setItem(bestKey(), String(best)); } catch { /* fine */ }
+  save(bestKey(), String(best));
   showBest();
   overScore.textContent = scoreText(run.cannon.score, 0);
   overBest.textContent = newBest ? 'NEW BEST!' : bestText(best);
@@ -220,7 +218,7 @@ window.addEventListener('wheel', (e) => {
   if (!running) return;
   e.preventDefault();
   sensitivity = Math.min(4, Math.max(0.3, sensitivity * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
-  try { localStorage.setItem(SENS_KEY, String(sensitivity)); } catch { /* fine */ }
+  save(SENS_KEY, String(sensitivity));
 }, { passive: false });
 
 // ---- simulation ----
@@ -244,56 +242,20 @@ function drawFeed() {
   if (html !== shownFeed) feedList.innerHTML = shownFeed = html;
 }
 
-// Presents too, matched by id (a new one appears where it was fired).
-function blendPresents(a: readonly Present[], b: readonly Present[], t: number): Present[] {
-  if (t >= 1) return [...b];
-  const before = new Map(a.map((p) => [p.id, p]));
-  return b.map((p) => {
-    const q = before.get(p.id);
-    return q ? { ...p, x: q.x + (p.x - q.x) * t, y: q.y + (p.y - q.y) * t, z: q.z + (p.z - q.z) * t } : p;
-  });
-}
-
-// Draw between the last two ticks so motion is smooth on 120/144 Hz screens.
-function blend(a: Sleigh, b: Sleigh, t: number): Sleigh {
-  const teleported = a.crashed !== b.crashed || Math.abs(a.x - b.x) + Math.abs(a.z - b.z) > 20;
-  if (teleported || t >= 1) return b;
-  const mix = (p: number, q: number) => p + (q - p) * t;
-  return {
-    ...b,
-    x: mix(a.x, b.x), y: mix(a.y, b.y), z: mix(a.z, b.z),
-    heading: wrapAngle(a.heading + wrapAngle(b.heading - a.heading) * t),
-    pitch: mix(a.pitch, b.pitch),
-  };
-}
-
-const KEY_LABELS: [string, string][] = [
-  ['ArrowUp', '▲'], ['ArrowDown', '▼'], ['ArrowLeft', '◀'], ['ArrowRight', '▶'],
-  ['KeyA', 'A'], ['KeyD', 'D'], ['KeyS', 'S'], ['ShiftLeft', '⇧'], ['ShiftRight', '⇧'], ['Space', '␣'],
-];
-
 function draw(t: number, dt: number) {
   const { sleigh, cannon } = run;
   const shown = { ...cannon, presents: blendPresents(prevPresents, cannon.presents, t), delivered: helpersFor(level).deliveredGlow ? cannon.delivered : [] };
-  view.render(blend(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), run.canister);
-  const deg = Math.round(((-sleigh.heading * 180) / Math.PI + 360) % 360); // compass: 0 = N, 90 = E
-  const speed = sleigh.crashed ? 0 : sleigh.speed;
-  const pad = (n: number) => String(Math.round(n)).padStart(3, '0');
-  const above = sleigh.y - (city.ground?.(sleigh.x, sleigh.z) ?? 0); // altitude above the ground
-  hud.textContent = `ALT ${pad(above)}  HDG ${pad(deg)}  SPD ${pad(speed)}`;
+  view.render(blendSleigh(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), run.canister);
+  hud.textContent = flightText(sleigh, city);
   scoreHud.textContent = scoreText(cannon.score, cannon.streak);
-  fuelHud.textContent = `FUEL ${Math.ceil(sleigh.fuel)}`; // rounded up: 0 only when empty
+  fuelHud.textContent = fuelText(sleigh.fuel);
   drawFeed();
-  // Shows what the browser actually received: if a key combo is missing here,
-  // the keyboard didn't send it (ghosting), not a game bug. The dot lights while
-  // mouse movement arrives: if it goes dark while you move and hold a key, the
-  // OS is blocking the touchpad while typing.
-  const mouseLive = performance.now() - lastMouseMove < 150 ? '●' : '○';
-  const keys = KEY_LABELS.filter(([code]) => held.has(code)).map(([, label]) => label).join(' ');
-  keysHud.textContent = `${keys || '·'}  MOUSE ${mouseLive} ${mouseMode() === 'delta' ? 'LOCK' : 'STICK'} ×${sensitivity.toFixed(1)}`;
+  const mouse = { live: performance.now() - lastMouseMove < 150, mode: mouseMode(), sensitivity };
+  keysHud.textContent = keysText(held, mouse);
   screen.classList.toggle('stick', running && mouseMode() === 'stick');
-  banner.hidden = !sleigh.crashed;
-  if (sleigh.crashed) banner.textContent = `CRASHED! ${sleigh.stunLeft.toFixed(1)}`;
+  const crashed = bannerText(sleigh);
+  banner.hidden = crashed === null;
+  if (crashed !== null) banner.textContent = crashed;
   screen.classList.toggle('crashed', sleigh.crashed);
 }
 

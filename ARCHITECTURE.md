@@ -10,7 +10,7 @@ Three layers, and data only flows one way:
 | Layer | Where | Job |
 |---|---|---|
 | Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them and ends the run when the engine has stalled and the sleigh is down; `newRun()` starts over. Engine heat and fuel (`src/sim/engine.ts`) are part of the `Sleigh` and change in `step()`. Every tuning number lives in `src/sim/config.ts`. |
-| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. |
+| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. It only wires: the HUD's text comes from `src/render/hud.ts`, the feed's from `feed.ts`, drawing between ticks from `render/blend.ts`, and what's kept in the browser goes through `src/storage.ts`. |
 | View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon, marker, air, canister)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
 The sim never sees a key or a pixel: it only sees a `Controls` object (eight
@@ -41,13 +41,16 @@ flowchart LR
     MAIN -->|"each tick: updateFeed(feed, now,<br/>newsOf(prev, run))"| FEED["src/render/feed.ts + comments.ts<br/>the feed and its comments"]
     FEED -.->|"feedHtml(): the lines on screen"| MAIN
     MAIN --> HTML["HUD, feed, start / end screens<br/>(HTML over the canvas)"]
+    HUD["src/render/hud.ts<br/>HUD text"] -.-> MAIN
+    BL["src/render/blend.ts<br/>between two ticks"] -.-> MAIN
+    ST["src/storage.ts<br/>best, level, sensitivity"] -.-> MAIN
 ```
 
 ## From input to movement, in time order
 
 Two clocks run in `src/main.ts`:
 - **tick**, exactly every 1/60 s (`SIM_HZ`; an accumulator in the `requestAnimationFrame` loop): `tick()` → `stepRun()` → `step()`. Only ticks move the sleigh. A long gap counts as at most 0.25 s (15 ticks), so the game never fast-forwards after a pause.
-- **draw**, once per screen refresh: `draw()` → `blend(prev, sleigh)` → `view.render()` + HUD. Only reads the state.
+- **draw**, once per screen refresh: `draw()` → `blendSleigh(prev, sleigh, t)` (`render/blend.ts`) → `view.render()` + HUD. Only reads the state.
 
 Keys never act on the event: `keydown` just adds the code to `held` (only
 `GAME_KEYS`, and starts the game if it isn't running). Esc, losing focus,
@@ -97,7 +100,7 @@ sequenceDiagram
     end
 
     loop every screen refresh
-        M->>V: render(blend(prev, sleigh, t), controls, dt)
+        M->>V: render(blendSleigh(prev, sleigh, t), controls, dt)
         Note over V: bank into turns and slides, camera eases after the nose (looks only)
     end
 ```
@@ -199,7 +202,7 @@ does `step` (only `gustPush()`, the part of a gust over `STRONG_GUST`, moves
 the sleigh). The arc before the parachute is never pushed: diving so the
 present lands within `CHUTE_DELAY` beats the wind, on purpose (the user: diving
 is the old school skill); `presents.test.ts` pins it. The view gets the air's speed for snow drift and chimney smoke. `main.ts` reads `?level=`, else the choice
-remembered from the start-screen buttons (`localStorage`), else hard. The marker
+remembered from the start-screen buttons (`localStorage`, through `src/storage.ts`), else hard. The marker
 is `predictLanding()`: the same flight code as a real present, run ahead in the
 same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 
@@ -227,10 +230,12 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
 | The cold engine: how fast it warms and cools (and by height), the fuel, a crash's fuel leak, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`, `LEAK_RATE`); used in `fly()` and `stunned()` in `flight.ts` |
 | Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
-| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
+| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), kept with `load()` / `save()` from `src/storage.ts`, layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
 | Tick rate | `SIM_HZ` in `src/sim/config.ts` |
-| Pause, HUD text | `src/main.ts` |
+| Pause | `src/main.ts` (`pause()`, `start()`) |
+| HUD text (score, best, fuel, ALT / HDG / SPD, the keys line, CRASHED!) | `src/render/hud.ts`; put on the page in `draw()` in `src/main.ts` |
+| Drawing smoothly between ticks | `blendSleigh()`, `blendPresents()` in `src/render/blend.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
 nothing in `src/render/` needs to change for the sleigh to move differently.
@@ -369,6 +374,4 @@ Grep for every value the changed constant feeds:
 `grep -rn "32.207\|27.793" tests` finds the climb ones.
 
 **Not covered by tests yet** (known gaps on the input path):
-- `blend()` in `src/main.ts` (smoothing between ticks): `?test` always draws at `t = 1`, so it never runs in tests.
-- `blendPresents()` in `src/main.ts`, for the same reason as `blend()`.
 - How presents and the marker look (parachute, trail, glow, cross), and how smoke and snow drift: checked by eye from screenshots, not by tests.

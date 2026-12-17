@@ -3,12 +3,13 @@
 // Misses get cheerful words too: missing is a little game of its own. After
 // each points line, residents' or passers-by's comments trickle in
 // (comments.ts); the feed holds them until their time comes.
-import { CANISTER_FUEL, MAX_STREAK, SPUTTER } from '../sim/config';
+import { CANISTER_FUEL, SPUTTER } from '../sim/config';
 import { leakAhead } from '../sim/engine';
 import type { Sleigh } from '../sim/flight';
 import type { Scored } from '../sim/presents';
 import type { CanisterNews, Run } from '../sim/run';
 import { commentsFor, engineComments, leakComments, type Comment, type EngineNews } from './comments';
+import { signed } from './hud';
 
 export interface FeedEntry {
   kind: 'score' | 'comment' | 'lost' | 'fuel' | 'leak';
@@ -44,8 +45,6 @@ const WORDS = {
   miss: ['Splat', 'A gift for the pavement', 'So close!', 'The street says thanks'],
   autofire: ['Street confetti', 'Snow angel', 'Carpet bombing!', 'Making it rain', 'Gift storm'],
 };
-
-const signed = (points: number) => (points > 0 ? `+${points}` : points < 0 ? `−${-points}` : '0');
 
 export function feedLine(s: Scored): string {
   const words = s.outcome === 'miss' && s.autofire ? WORDS.autofire : WORDS[s.outcome];
@@ -138,15 +137,4 @@ export function feedHtml(feed: readonly FeedEntry[], now: number): string {
       return `<li class="${kind}${old}">${e.text}</li>`;
     })
     .join('');
-}
-
-// The score line: "SCORE 135", plus " ×3" while a streak of 2+ is on (the
-// multiplier, so at most ×MAX_STREAK).
-export function scoreText(score: number, streak: number): string {
-  return `SCORE ${signed(score).replace('+', '')}${streak >= 2 ? ` ×${Math.min(streak, MAX_STREAK)}` : ''}`;
-}
-
-// The best score (run.ts), the same way: "BEST n".
-export function bestText(best: number): string {
-  return `BEST ${signed(best).replace('+', '')}`;
 }
