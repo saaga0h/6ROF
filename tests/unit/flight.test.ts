@@ -4,7 +4,8 @@
 // game's code. The game integrates step by step at 60 Hz, so small
 // tolerances allow for that.
 import { describe, expect, it } from 'vitest';
-import { NO_CONTROLS, spawnSleigh, step, wrapAngle } from '../../src/sim/flight';
+import { NO_CONTROLS, spawnSleigh, step } from '../../src/sim/flight';
+import { wrapAngle } from '../../src/sim/math';
 import { DOWN, EMPTY, LEFT, UP, WALL, at, cityWith, crashesWithin, hold, near } from './helpers';
 
 describe('starting position', () => {

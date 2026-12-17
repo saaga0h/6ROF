@@ -4,13 +4,15 @@
 // It stops on whatever it touches, rests PRESENT_REST, then vanishes. Resting
 // on a home's rooftop (or a chimney top) delivers to that home, for good.
 // Pure, like flight.ts: returns a new Cannon, never touches the sleigh.
-import { cellOf, type Building, type City } from './city';
+import { cellOf, groundAt, type Building, type City } from './city';
 import {
   CHUTE_DELAY, CHUTE_DRAG, CHUTE_FALL_SPEED, FIRE_INTERVAL, GRAVITY, MAX_PRESENTS, MUZZLE_OFFSET, MUZZLE_SPEED,
   MAX_SUBSTEP, PRESENT_RADIUS, PRESENT_RANGE, PRESENT_REST,
   AUTOFIRE_MISS_POINTS, CHIMNEY_POINTS, MAX_STREAK, MISS_POINTS, ROOFTOP_POINTS, STREAK_WEAR,
 } from './config';
-import { buildingContact, groundAt, velocity, type Sleigh, type Vec } from './flight';
+import { velocity, type Sleigh } from './flight';
+import { buildingContact } from './collide';
+import type { Vec } from './math';
 import { groundNormal } from './terrain';
 import { CALM, airOf, type Air, type Wind } from './wind';
 

@@ -12,7 +12,8 @@
 //   of the gust above 6 m/s, in the gust's direction.
 // - How the player sees it: snow and chimney smoke drift with it (checked by eye).
 import { describe, expect, it } from 'vitest';
-import { NO_CONTROLS, hitsBuilding, step } from '../../src/sim/flight';
+import { NO_CONTROLS, step } from '../../src/sim/flight';
+import { hitsBuilding } from '../../src/sim/collide';
 import { CALM, airOf, gustPush, windAt, type Wind } from '../../src/sim/wind';
 import { EMPTY, WALL, at, cityWith, near } from './helpers';
 

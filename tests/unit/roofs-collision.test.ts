@@ -3,7 +3,8 @@
 // rise = 4 m × tan 30° = 2.309 m, so the ridge is at 10.309 m.
 import { describe, expect, it } from 'vitest';
 import type { Building } from '../../src/sim/city';
-import { NO_CONTROLS, hitsBuilding, step, type Sleigh } from '../../src/sim/flight';
+import { NO_CONTROLS, step, type Sleigh } from '../../src/sim/flight';
+import { hitsBuilding } from '../../src/sim/collide';
 import { at, cityWith } from './helpers';
 
 const RISE = 4 * Math.tan(Math.PI / 6);

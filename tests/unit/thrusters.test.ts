@@ -12,7 +12,8 @@
 //
 // Expected numbers are the closed-form solutions of those equations.
 import { describe, expect, it } from 'vitest';
-import { NO_CONTROLS, aim, spawnSleigh, step, stickAim, wrapAngle, type Controls, type Sleigh } from '../../src/sim/flight';
+import { NO_CONTROLS, aim, spawnSleigh, step, stickAim, type Controls, type Sleigh } from '../../src/sim/flight';
+import { wrapAngle } from '../../src/sim/math';
 import { controlsFromKeys } from '../../src/sim/input';
 import { BOOST, EMPTY, HALF_PI, UP, at, hold, near } from './helpers';
 

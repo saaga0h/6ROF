@@ -5,8 +5,7 @@
 // A crash leaks fuel while the sleigh is stunned (Day 12).
 import { BOOST_HEAT, CEILING, COOL_HIGH, COOL_LOW, FUEL_BURN, GLIDE_SINK, LEAK_RATE, SPUTTER } from './config';
 import type { Sleigh } from './flight';
-
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+import { clamp } from './math';
 
 // Boost only works with fuel in the tank.
 export const boosting = (boost: boolean, fuel: number) => boost && fuel > 0;

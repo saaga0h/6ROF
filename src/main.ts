@@ -1,7 +1,8 @@
 // Wiring: keyboard + mouse -> controls, fixed-step clock -> sim, sim -> view + HUD.
 import { createCity } from './sim/city';
 import { SIM_HZ } from './sim/config';
-import { aim, stickAim, wrapAngle, type Sleigh } from './sim/flight';
+import { aim, stickAim, type Sleigh } from './sim/flight';
+import { wrapAngle } from './sim/math';
 import { GAME_KEYS, controlsFromKeys } from './sim/input';
 import { predictLanding, type Cannon, type Landing, type Present } from './sim/presents';
 import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';

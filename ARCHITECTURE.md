@@ -24,12 +24,14 @@ flowchart LR
     IN["Keyboard / mouse"] --> MAIN["src/main.ts<br/>events, held keys,<br/>60 Hz tick(), draw()"]
     MAIN -->|"controlsFromKeys(held)"| INP["src/sim/input.ts<br/>keys → Controls"]
     INP -.->|"Controls"| MAIN
-    MAIN -->|"aim(), stickAim()"| FL["src/sim/flight.ts<br/>aim(), step() → substep()"]
+    MAIN -->|"aim(), stickAim()"| FL["src/sim/flight.ts<br/>aim(), step() → substep():<br/>fly(), then ceiling, ground, buildings"]
     MAIN -->|"stepRun(run, Controls)"| RUN["src/sim/run.ts<br/>Run: sleigh, cannon, clock;<br/>the end; newRun()"]
     RUN -->|"step(sleigh, Controls)"| FL
     EN["src/sim/engine.ts<br/>heat, fuel, sputter, stall"] -.-> FL
     RUN -->|"streak reached ×3:<br/>dropCanister(), fall()"| CA["src/sim/canister.ts<br/>fuel canisters"]
     CFG["src/sim/config.ts<br/>all the numbers"] -.-> FL
+    CO["src/sim/collide.ts<br/>building, roof and chimney shapes"] -.-> FL
+    CO -.-> PR
     RUN -->|"stepPresents(cannon, sleigh,<br/>Controls.fire)"| PR["src/sim/presents.ts<br/>cannon, fall, delivery"]
     CFG -.-> PR
     RUN -.->|"next Run"| MAIN
@@ -90,7 +92,7 @@ sequenceDiagram
         M->>I: controlsFromKeys(held)
         I-->>M: Controls (left / right)
         M->>F: step(sleigh, controls, 1/60, city)
-        Note over F: substep(): ← → swing the aim at TURN_RATE<br/>nose chases the aim: turn rate ≤ LATERAL_ACCEL ÷ speed<br/>pitch chases the aim's pitch (only the mouse moves it)<br/>then move, ceiling, ground, buildings
+        Note over F: fly(): ← → swing the aim at TURN_RATE<br/>nose chases the aim: turn rate ≤ LATERAL_ACCEL ÷ speed<br/>pitch chases the aim's pitch (only the mouse moves it)<br/>then move; underCeiling(), onGround(), offBuildings()
         F-->>M: next Sleigh (heading, pitch, x, y, z)
     end
 
@@ -206,7 +208,8 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | You want to change… | Edit |
 |---|---|
 | How fast / how sharply the sleigh flies (speeds, turn rate, lift, drag, ceiling, crash angle) | `src/sim/config.ts` — numbers only (constants below) |
-| How it moves (thrust, turning toward the aim, collisions, bounces, crash + recovery) | `src/sim/flight.ts` — `step()` → `substep()`, plus `impact()` / `recover()` |
+| How it moves (thrust, turning toward the aim, collisions, bounces, crash + recovery) | `src/sim/flight.ts` — `step()` → `substep()`: `fly()` (turning, speed, thrusters, engine, the move), then `underCeiling()`, `onGround()`, `offBuildings()`; `stunned()` while crashed; `impact()` (bounce or crash) and `recover()` |
+| The shape of buildings, pointed roofs and chimneys for collisions | `buildingContact()` in `src/sim/collide.ts` (shared by the sleigh, presents and canisters); `clamp`, `wrapAngle`, `Vec` in `src/sim/math.ts`; `groundAt()` in `src/sim/city.ts` |
 | Which key does what | `src/sim/input.ts` — `GAME_KEYS` and `controlsFromKeys()` |
 | Mouse feel (sensitivity, delta vs. stick) | `aim()` / `stickAim()` in `src/sim/flight.ts`; mode switching in `src/main.ts` |
 | How it looks while moving (camera, banking) | `src/render/camera.ts`, `view.render()` in `src/render/view.ts` |
@@ -221,7 +224,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | A crash's fuel leak in the feed: the "Fuel leak −n" line and the street's comments | `crashLeak()` and `updateFeed()` in `src/render/feed.ts`; `leakComments()` and `POOLS.leak` in `comments.ts`; the leak itself is `leakAhead()` / `LEAK_RATE` in `src/sim/engine.ts` |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `drawSmoke()` in `src/render/view.ts`, `stepSnow()` in `src/render/snow.ts` |
-| The cold engine: how fast it warms and cools (and by height), the fuel, a crash's fuel leak, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`, `LEAK_RATE`); used in `substep()` in `flight.ts` |
+| The cold engine: how fast it warms and cools (and by height), the fuel, a crash's fuel leak, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`, `LEAK_RATE`); used in `fly()` and `stunned()` in `flight.ts` |
 | Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
 | What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
@@ -242,14 +245,14 @@ The tuning knobs in `src/sim/config.ts`, and the traps:
   follows), `LATERAL_ACCEL` and `SLIDE_TURN_ASSIST` (sideways force), and
   `MAX_TURN_RATE` (cap). The nose turns at most
   `(LATERAL_ACCEL ± SLIDE_TURN_ASSIST) ÷ speed`, capped at `MAX_TURN_RATE`
-  (see `substep()`). With today's numbers, at cruise (24 m/s):
+  (see `fly()`). With today's numbers, at cruise (24 m/s):
   - no slide: 40 ÷ 24 ≈ 1.67 rad/s — under the 2 rad/s cap, so raise `LATERAL_ACCEL` for tighter turns;
   - sliding into the turn: (40 + 24) ÷ 24 ≈ 2.67 → capped at 2, so here `MAX_TURN_RATE` is what limits it.
   So "turn more sharply" can mean several knobs — ask which feel is wanted.
 - **Speed:** `CRUISE_SPEED`, `MAX_SPEED`, `AIR_DRAG`.
 
 A rule that depends on *combinations* (e.g. "turn tighter only while ↑ is
-held") is not a number: it is new logic in `substep()` plus new tests.
+held") is not a number: it is new logic in `fly()` plus new tests.
 
 ## How the movement tests reach the rules
 

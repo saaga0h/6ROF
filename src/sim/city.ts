@@ -68,6 +68,11 @@ export interface City {
   ground?: Ground; // height of the ground; every generated city has hills (absent = flat, for tests)
 }
 
+// Ground height at (x, z): 0 for a flat test city.
+export function groundAt(city: City, x: number, z: number): number {
+  return city.ground ? city.ground(x, z) : 0;
+}
+
 const LOT_INSET = 1.5; // gap between neighbouring buildings inside a block
 
 // Which district a block belongs to. Decided per superblock from smooth

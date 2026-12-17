@@ -1,11 +1,13 @@
 // Fuel canisters (Day 11): every time the streak reaches ×3 one drops by
 // parachute, ahead of the sleigh and off to one side. Fly into it in mid-air
 // for fuel and a warm engine (run.ts); if it lands, it's lost.
-import type { City } from './city';
+import { groundAt, type City } from './city';
 import {
   CANISTER_RADIUS, CATCH_RADIUS, CHUTE_FALL_SPEED, DROP_ANGLE, DROP_DISTANCE, DROP_HEIGHT, MIN_FALL,
 } from './config';
-import { buildingContact, groundAt, wrapAngle, type Sleigh } from './flight';
+import type { Sleigh } from './flight';
+import { buildingContact } from './collide';
+import { wrapAngle } from './math';
 import { hash3, mulberry32 } from './rng';
 import { CALM, airOf, type Wind } from './wind';
 

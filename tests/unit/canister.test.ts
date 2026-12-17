@@ -17,8 +17,9 @@
 // dropCanister(sleigh, city, n) is where the n-th drop of a run appears;
 // fall(canister, seconds, city, wind) moves it, null once it has landed.
 import { describe, expect, it } from 'vitest';
-import { NO_CONTROLS, groundAt, wrapAngle, type Controls, type Sleigh } from '../../src/sim/flight';
-import { createCity } from '../../src/sim/city';
+import { NO_CONTROLS, type Controls, type Sleigh } from '../../src/sim/flight';
+import { createCity, groundAt } from '../../src/sim/city';
+import { wrapAngle } from '../../src/sim/math';
 import { dropCanister, fall, type Canister } from '../../src/sim/canister';
 import { newRun, stepRun, type Run } from '../../src/sim/run';
 import { CALM, type Wind } from '../../src/sim/wind';

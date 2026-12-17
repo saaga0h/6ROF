@@ -1,4 +1,6 @@
-import type { Building, City } from './city';
+import { groundAt, type City } from './city';
+import { buildingContact, hitsBuilding } from './collide';
+import { clamp, wrapAngle, type Vec } from './math';
 import { groundNormal } from './terrain';
 import { CALM, gustPush, type Air, type Wind } from './wind';
 import { boosting, enginePower, fuelAfter, heatAfter, leakAfter, poweredClimb } from './engine';
@@ -60,13 +62,6 @@ export function spawnSleigh(): Sleigh {
   };
 }
 
-export function wrapAngle(a: number): number {
-  const twoPi = Math.PI * 2;
-  const w = a - twoPi * Math.floor((a + Math.PI) / twoPi);
-  return w === -Math.PI ? Math.PI : w;
-}
-
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const axis = (plus: boolean, minus: boolean) => Number(plus) - Number(minus);
 
 // Move the aim by (dYaw, dPitch), keeping it within reach of the nose so a
@@ -101,116 +96,9 @@ export function stickAim(s: Sleigh, ox: number, oy: number, seconds: number): Sl
   return nudgeAim(s, -yaw * STICK_YAW_RATE * seconds, -pitch * STICK_PITCH_RATE * seconds);
 }
 
-// Something solid, in its building's own frame (turned by `angle` about the
-// building centre): a box (walls, chimney) or a pointed roof — a prism whose
-// cross-section is a triangle, ridge along local x.
-type Frame = { angle: number; pivotX: number; pivotZ: number };
-type Solid = Frame & (
-  | { shape: 'box'; minX: number; maxX: number; minZ: number; maxZ: number; bottom: number; top: number }
-  | { shape: 'roof'; minX: number; maxX: number; minZ: number; maxZ: number; bottom: number; rise: number; ridgeAlongX: boolean }
-);
-
-function solidsOf(b: Building): Solid[] {
-  const frame: Frame = { angle: b.angle ?? 0, pivotX: (b.minX + b.maxX) / 2, pivotZ: (b.minZ + b.maxZ) / 2 };
-  const base = b.base ?? 0;
-  const out: Solid[] = [
-    { ...frame, shape: 'box', minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base - 30, top: base + b.height },
-    ...(b.chimneys ?? []).map((c): Solid => ({ ...frame, shape: 'box', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, bottom: c.base, top: c.top })),
-  ];
-  if (b.roof) out.push({ ...frame, shape: 'roof', minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base + b.height, rise: b.roof.rise, ridgeAlongX: b.roof.ridgeAlongX });
-  return out;
-}
-
-// World <-> the building's own frame (three.js rotation about +y by angle).
-function toLocal(p: Vec, f: Frame): Vec {
-  const dx = p.x - f.pivotX;
-  const dz = p.z - f.pivotZ;
-  const [c, s] = [Math.cos(f.angle), Math.sin(f.angle)];
-  return { x: f.pivotX + dx * c - dz * s, y: p.y, z: f.pivotZ + dx * s + dz * c };
-}
-function toWorld(p: Vec, f: Frame): Vec {
-  const dx = p.x - f.pivotX;
-  const dz = p.z - f.pivotZ;
-  const [c, s] = [Math.cos(f.angle), Math.sin(f.angle)];
-  return { x: f.pivotX + dx * c + dz * s, y: p.y, z: f.pivotZ - dx * s + dz * c };
-}
-
-// Closest point to (u, v) on the triangle a–b–c in a plane.
-function closestOnTriangle(p: [number, number], a: [number, number], b: [number, number], c: [number, number]): [number, number] {
-  const sub = (q: [number, number], r: [number, number]): [number, number] => [q[0] - r[0], q[1] - r[1]];
-  const dot = (q: [number, number], r: [number, number]) => q[0] * r[0] + q[1] * r[1];
-  const ab = sub(b, a); const ac = sub(c, a); const ap = sub(p, a);
-  const d1 = dot(ab, ap); const d2 = dot(ac, ap);
-  if (d1 <= 0 && d2 <= 0) return a;
-  const bp = sub(p, b); const d3 = dot(ab, bp); const d4 = dot(ac, bp);
-  if (d3 >= 0 && d4 <= d3) return b;
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) { const t = d1 / (d1 - d3); return [a[0] + t * ab[0], a[1] + t * ab[1]]; }
-  const cp = sub(p, c); const d5 = dot(ab, cp); const d6 = dot(ac, cp);
-  if (d6 >= 0 && d5 <= d6) return c;
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) { const t = d2 / (d2 - d6); return [a[0] + t * ac[0], a[1] + t * ac[1]]; }
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
-    const t = (d4 - d3) / (d4 - d3 + (d5 - d6));
-    return [b[0] + t * (c[0] - b[0]), b[1] + t * (c[1] - b[1])];
-  }
-  const denom = 1 / (va + vb + vc);
-  const v = vb * denom; const w = vc * denom;
-  return [a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w];
-}
-
-// Closest point on a solid to p (world coordinates in, world out).
-function closest(p: Vec, s: Solid): Vec {
-  const l = toLocal(p, s);
-  if (s.shape === 'box') {
-    return toWorld({ x: clamp(l.x, s.minX, s.maxX), y: clamp(l.y, s.bottom, s.top), z: clamp(l.z, s.minZ, s.maxZ) }, s);
-  }
-  // Roof prism: straight along the ridge; across it, a triangle (eaves to ridge).
-  if (s.ridgeAlongX) {
-    const mid = (s.minZ + s.maxZ) / 2;
-    const [z, y] = closestOnTriangle([l.z, l.y], [s.minZ, s.bottom], [s.maxZ, s.bottom], [mid, s.bottom + s.rise]);
-    return toWorld({ x: clamp(l.x, s.minX, s.maxX), y, z }, s);
-  }
-  const mid = (s.minX + s.maxX) / 2;
-  const [x, y] = closestOnTriangle([l.x, l.y], [s.minX, s.bottom], [s.maxX, s.bottom], [mid, s.bottom + s.rise]);
-  return toWorld({ x, y, z: clamp(l.z, s.minZ, s.maxZ) }, s);
-}
-
-function touches(p: Pick<Sleigh, 'x' | 'y' | 'z'>, s: Solid): boolean {
-  const c = closest(p, s);
-  return (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2 < SLEIGH_RADIUS * SLEIGH_RADIUS;
-}
-
-// Where a sphere of radius r at p touches a building, its pointed roof or a
-// chimney, if it does: the closest point on it, the outward normal there, and
-// whether that was a chimney.
-export function buildingContact(p: Vec, r: number, b: Building): { point: Vec; normal: Vec; chimney: boolean } | undefined {
-  // Quick reject: everything of a building (turned or not) stays within the
-  // circle around its centre through its corners.
-  const reach = Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + r;
-  if ((p.x - (b.minX + b.maxX) / 2) ** 2 + (p.z - (b.minZ + b.maxZ) / 2) ** 2 > reach * reach) return undefined;
-  const chimneys = b.chimneys?.length ?? 0;
-  for (const [i, solid] of solidsOf(b).entries()) {
-    const c = closest(p, solid);
-    const d = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z };
-    const dist = Math.hypot(d.x, d.y, d.z);
-    if (dist >= r) continue;
-    const normal = dist > 1e-9 ? { x: d.x / dist, y: d.y / dist, z: d.z / dist } : { x: 0, y: 1, z: 0 };
-    return { point: c, normal, chimney: i >= 1 && i <= chimneys }; // solidsOf: walls, chimneys, roof
-  }
-  return undefined;
-}
-
-// Sphere vs the building and its chimneys.
-export function hitsBuilding(s: Pick<Sleigh, 'x' | 'y' | 'z'>, b: Building): boolean {
-  return solidsOf(b).some((solid) => touches(s, solid));
-}
-
 // Advance the sleigh by `seconds`. Pure: returns a new Sleigh.
 // Long steps are split into short ones so a big time jump can't skip a wall.
 // Wind (old school): only a strong gust moves the sleigh, by gustPush().
-// Snowfall: snow load per second piling on the sleigh (0: none).
 export function step(sleigh: Sleigh, controls: Controls, seconds: number, city: City, wind: Wind = CALM): Sleigh {
   const push = gustPush(wind);
   let s = sleigh;
@@ -231,15 +119,27 @@ function chase(rate: number, error: number, maxRate: number, dt: number): number
   return rate + clamp(wanted - rate, -TURN_ACCEL * dt, TURN_ACCEL * dt);
 }
 
+// One short step: stunned, or flying on until the ceiling, the ground or a
+// building stops it.
 function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air): Sleigh {
-  if (s.crashed) {
-    // A stunned sleigh's engine keeps cooling and leaks fuel; boost does nothing.
-    const stunLeft = s.stunLeft - dt;
-    const heat = heatAfter(s.heat, false, s.y - groundAt(city, s.x, s.z), dt);
-    const fuel = leakAfter(s.fuel, dt);
-    return stunLeft > 1e-9 ? { ...s, stunLeft, heat, fuel } : recover({ ...s, heat, fuel }, city); // epsilon: 105 × 1/60 isn't exactly 1.75
-  }
+  if (s.crashed) return stunned(s, dt, city);
+  const next = onGround(underCeiling(fly(s, c, dt, city, push), s, city, dt), city);
+  return next.crashed ? next : offBuildings(next, city);
+}
 
+// Stunned after a crash: only the stun counts down (to recovery). The engine
+// keeps cooling and leaks fuel; the controls, boost included, do nothing.
+function stunned(s: Sleigh, dt: number, city: City): Sleigh {
+  const stunLeft = s.stunLeft - dt;
+  const heat = heatAfter(s.heat, false, s.y - groundAt(city, s.x, s.z), dt);
+  const fuel = leakAfter(s.fuel, dt);
+  return stunLeft > 1e-9 ? { ...s, stunLeft, heat, fuel } : recover({ ...s, heat, fuel }, city); // epsilon: 105 × 1/60 isn't exactly 1.75
+}
+
+// Flying: the controls turn the nose and run the thrusters and the engine,
+// and the sleigh moves on. Nothing solid yet: see the ceiling, ground and
+// buildings below.
+function fly(s: Sleigh, c: Controls, dt: number, city: City, push: Air): Sleigh {
   // Keys swing the aim; the nose chases the aim with limited turn speed.
   s = nudgeAim(s, axis(c.left, c.right) * TURN_RATE * dt, 0);
   // Turn limit: sideways force ÷ speed, so faster = wider turns. Side thrusters
@@ -280,72 +180,64 @@ function substep(s: Sleigh, c: Controls, dt: number, city: City, push: Air): Sle
   const side = (s.slide + slide) / 2;
   const h = (s.heading + heading) / 2 + (Math.abs(heading - s.heading) > Math.PI ? Math.PI : 0);
   const [sin, cos] = [Math.sin(h), Math.cos(h)];
-  const rawY = s.y + up * dt;
-  let next: Sleigh = {
+  return {
     ...s,
     heading, pitch, yawRate, pitchRate, speed, slide, lift, heat, fuel,
     // forward = (-sin, -cos), right = (cos, -sin) in (x, z)
     x: s.x + (-sin * fwd + cos * side + (s.knockX + knock.x) / 2 + push.x) * dt,
     z: s.z + (-cos * fwd - sin * side + (s.knockZ + knock.z) / 2 + push.z) * dt,
-    y: rawY,
+    y: s.y + up * dt,
     knockX: knock.x, knockY: knock.y, knockZ: knock.z,
   };
-  // The ceiling (80 m above the ground where the sleigh now is) stops the
-  // climb: the lift may only keep up with the ceiling itself — 0 on flat
-  // ground, the hill's own rise when the ground climbs (noticeable at full
-  // boost: the e2e HUD test reads 079 without this).
+}
+
+// The ceiling (80 m above the ground where the sleigh now is) stops the
+// climb: the lift may only keep up with the ceiling itself — 0 on flat
+// ground, the hill's own rise when the ground climbs (noticeable at full
+// boost: the e2e HUD test reads 079 without this). `s`: where it was.
+function underCeiling(next: Sleigh, s: Sleigh, city: City, dt: number): Sleigh {
   const ceiling = ceilingAt(city, next.x, next.z);
-  if (rawY > ceiling) {
-    next.y = ceiling;
-    const ceilingRise = (ceiling - ceilingAt(city, s.x, s.z)) / dt;
-    next.lift = Math.min(next.lift, Math.max(0, ceilingRise));
-  }
+  if (next.y <= ceiling) return next;
+  const ceilingRise = (ceiling - ceilingAt(city, s.x, s.z)) / dt;
+  return { ...next, y: ceiling, lift: Math.min(next.lift, Math.max(0, ceilingRise)) };
+}
 
-  // The ground (flat street or hillside). The angle counts the flight path,
-  // not the gentle lift thruster: holding ↓ just skims. Under GROUND_FOLLOW
-  // the sleigh follows the ground; steeper, the usual bounce or crash — and
-  // ground bounces push straight up, so a slope across a street can't throw
-  // you sideways into the buildings.
+// The ground (flat street or hillside). The angle counts the flight path,
+// not the gentle lift thruster: holding ↓ just skims. Under GROUND_FOLLOW
+// the sleigh follows the ground; steeper, the usual bounce or crash — and
+// ground bounces push straight up, so a slope across a street can't throw
+// you sideways into the buildings.
+function onGround(next: Sleigh, city: City): Sleigh {
   const floor = groundAt(city, next.x, next.z) + FLOOR;
-  if (rawY < floor) {
-    next.y = floor;
-    const n = city.ground ? groundNormal(city.ground, next.x, next.z) : { x: 0, y: 1, z: 0 };
-    const v = velocity(next);
-    const path = { x: v.x, y: v.y - next.lift, z: v.z };
-    const into = -(path.x * n.x + path.y * n.y + path.z * n.z);
-    const total = Math.hypot(path.x, path.y, path.z);
-    if (total > 0 && into / total > Math.sin(GROUND_FOLLOW)) {
-      next = impact(next, n, into / total, { x: next.x, y: next.y, z: next.z, floor }, true);
-    } else {
-      next.lift = Math.max(next.lift, 0);
-    }
-    if (next.crashed) return next;
-  }
+  if (next.y >= floor) return next;
+  const on = { ...next, y: floor };
+  const n = city.ground ? groundNormal(city.ground, on.x, on.z) : { x: 0, y: 1, z: 0 };
+  const v = velocity(on);
+  const path = { x: v.x, y: v.y - on.lift, z: v.z };
+  const into = -(path.x * n.x + path.y * n.y + path.z * n.z);
+  const total = Math.hypot(path.x, path.y, path.z);
+  if (total > 0 && into / total > Math.sin(GROUND_FOLLOW)) return impact(on, n, into / total, { x: on.x, y: on.y, z: on.z, floor }, true);
+  return { ...on, lift: Math.max(on.lift, 0) };
+}
 
-  // Buildings and their chimneys: one contact per substep is plenty at these speeds.
-  for (const b of city.buildingsNear(next.x, next.z).flatMap(solidsOf)) {
-    if (!touches(next, b)) continue;
-    const c = closest(next, b);
-    const d = { x: next.x - c.x, y: next.y - c.y, z: next.z - c.z };
-    const dist = Math.hypot(d.x, d.y, d.z);
-    const n = dist > 1e-9 ? { x: d.x / dist, y: d.y / dist, z: d.z / dist } : { x: 0, y: 1, z: 0 };
+// Buildings, their roofs and chimneys: pushed out of the first one touched,
+// with a bounce or a crash. One contact per substep is plenty at these speeds.
+function offBuildings(next: Sleigh, city: City): Sleigh {
+  for (const b of city.buildingsNear(next.x, next.z)) {
+    const contact = buildingContact(next, SLEIGH_RADIUS, b);
+    if (!contact) continue;
+    const { point: c, normal: n } = contact;
     const out = SLEIGH_RADIUS + 1e-3;
     const pushed = { x: c.x + n.x * out, y: c.y + n.y * out, z: c.z + n.z * out };
     const v = velocity(next);
     const into = -(v.x * n.x + v.y * n.y + v.z * n.z); // speed toward the surface
     const total = Math.hypot(v.x, v.y, v.z);
-    next = into > 0 && total > 0 ? impact(next, n, into / total, pushed) : { ...next, ...pushed };
-    break;
+    return into > 0 && total > 0 ? impact(next, n, into / total, pushed) : { ...next, ...pushed };
   }
   return next;
 }
 
-export type Vec = { x: number; y: number; z: number };
-
-// Ground height at (x, z) (0 for a flat test city); the ceiling is CEILING above it.
-export function groundAt(city: City, x: number, z: number): number {
-  return city.ground ? city.ground(x, z) : 0;
-}
+// The ceiling: CEILING above the ground there.
 function ceilingAt(city: City, x: number, z: number): number {
   return groundAt(city, x, z) + CEILING;
 }

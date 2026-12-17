@@ -1,10 +1,10 @@
 // A run (Day 10): one game, from takeoff until the engine stalls and the
 // sleigh is down (Day 11). Everything that starts over on FLY AGAIN lives here, so a new
 // run is just newRun(): nothing can be left over from the last one.
-import type { City } from './city';
+import { groundAt, type City } from './city';
 import { caught, dropCanister, fall, type Canister } from './canister';
 import { CANISTER_FUEL, DROP_STREAK, FLOOR, FUEL_TANK } from './config';
-import { groundAt, spawnSleigh, step, type Controls, type Sleigh } from './flight';
+import { spawnSleigh, step, type Controls, type Sleigh } from './flight';
 import { newCannon, stepPresents, type Cannon } from './presents';
 import { CALM, type Wind } from './wind';
 
