@@ -11,7 +11,7 @@ Three layers, and data only flows one way:
 |---|---|---|
 | Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them and ends the run when the engine has stalled and the sleigh is down; `newRun()` starts over. Engine heat and fuel (`src/sim/engine.ts`) are part of the `Sleigh` and change in `step()`. Every tuning number lives in `src/sim/config.ts`. |
 | Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. |
-| View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
+| View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon, marker, air, canister)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
 The sim never sees a key or a pixel: it only sees a `Controls` object (eight
 booleans) and an elapsed time. That is why the rules can be tested in Node
@@ -35,22 +35,31 @@ flowchart LR
     RUN -.->|"next Run"| MAIN
     MAIN -->|"state + Controls + Cannon + canister,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>+ flame.ts, draw only"]
     VIEW --> PX["canvas"]
+    LV["src/sim/levels.ts + wind.ts<br/>helpers per level, wind on old school"] -.-> MAIN
+    MAIN -->|"each tick: landings, a lost streak,<br/>canister, engine news, a crash's leak"| FEED["src/render/feed.ts + comments.ts<br/>the feed and its comments"]
+    FEED -.->|"lines on screen"| MAIN
+    MAIN --> HTML["HUD, feed, start / end screens<br/>(HTML over the canvas)"]
 ```
 
 ## From input to movement, in time order
 
 Two clocks run in `src/main.ts`:
-- **tick**, exactly every 1/60 s (an accumulator in the `requestAnimationFrame` loop): `tick()` → `step()`. Only ticks move the sleigh. A long gap counts as at most 0.25 s (15 ticks), so the game never fast-forwards after a pause.
+- **tick**, exactly every 1/60 s (`SIM_HZ`; an accumulator in the `requestAnimationFrame` loop): `tick()` → `stepRun()` → `step()`. Only ticks move the sleigh. A long gap counts as at most 0.25 s (15 ticks), so the game never fast-forwards after a pause.
 - **draw**, once per screen refresh: `draw()` → `blend(prev, sleigh)` → `view.render()` + HUD. Only reads the state.
 
 Keys never act on the event: `keydown` just adds the code to `held` (only
-`GAME_KEYS`, and starts the game if it isn't running). Esc, losing focus, or
-losing the pointer lock pauses; losing focus also clears `held`. The next tick
+`GAME_KEYS`, and starts the game if it isn't running). Esc, losing focus,
+losing the pointer lock or the page being hidden (another tab, minimised)
+pauses, and pausing clears `held`. The next tick
 reads `held`. The one input that acts on the event is the pointer-locked mouse.
 
 Inputs split by *mechanism*: **steering** (mouse, ← →) moves an aim that the
 nose then chases; **thrusters** (↑ ↓, A D, S / Shift) ease toward a target speed.
 ↑ ↓ are lift thrusters — they change altitude, not the nose's pitch.
+
+In the diagrams below, `main.ts` → `flight.ts` / `presents.ts` is shorthand:
+`tick()` calls `stepRun()` in `src/sim/run.ts`, which calls `step()`, then
+`stepPresents()`, then moves or drops a fuel canister.
 
 ### Steering: mouse and ← →
 
@@ -182,7 +191,7 @@ crashed, resets it and reports the broken streak once in `Cannon.lostStreak`.
 `rulesFor()` the one rule a level changes: wind, on old school only. Easy:
 landing marker + glow; hard (default): glow; old school: glow + wind.
 **Wind** (`src/sim/wind.ts`) is a pure function of seed and game time
-(`windAt(seed, t)`; `main.ts` counts ticks), so replays match. `stepPresents`
+(`windAt(seed, t)` on the run's clock, `Run.time`), so replays match. `stepPresents`
 takes it (presents drift toward the air's speed under the parachute) and so
 does `step` (only `gustPush()`, the part of a gust over `STRONG_GUST`, moves
 the sleigh). The arc before the parachute is never pushed: diving so the
@@ -202,10 +211,10 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Mouse feel (sensitivity, delta vs. stick) | `aim()` / `stickAim()` in `src/sim/flight.ts`; mode switching in `src/main.ts` |
 | How it looks while moving (camera, banking) | `src/render/camera.ts`, `view.render()` in `src/render/view.ts` |
 | How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
-| How presents and delivered homes look (parachute, trail, glow) | `drawPresents()` in `src/render/view.ts`; glow colour in `src/render/cityBoxes.ts` |
+| How presents and delivered homes look (parachute, trail, glow) | `drawPresents()` in `src/render/view.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `view.ts` |
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
-| Feed words, how long lines stay | `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
+| Feed words (points lines, fuel lines) | `WORDS`, `FUEL_LINES` in `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
 | Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
 | The feed: how long lines stay, how many show, the comment queue (`PACE`, `MAX_WAITING`) | `src/render/feed.ts` (`updateFeed()`, `queue()`, `showFeed()`) |
 | Viewers on the engine: when they speak (sputter, stall, empty) and how often | `engineNews()` and `updateFeed()` in `src/render/feed.ts`; their lines in `POOLS.sputter`, `.stall`, `.empty` in `comments.ts` |
@@ -216,7 +225,8 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `makeCanister()` in `src/render/view.ts` |
 | What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score storage in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/view.ts` |
-| Tick rate, pause, HUD text | `src/main.ts` |
+| Tick rate | `SIM_HZ` in `src/sim/config.ts` |
+| Pause, HUD text | `src/main.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
 nothing in `src/render/` needs to change for the sleigh to move differently.
@@ -296,7 +306,7 @@ npm run dev                # http://localhost:5173 — click to fly; ?seed=42 fo
 ```
 Live build: https://saaga0h.github.io/6ROF/ (deployed from `main` by CI after all tests pass).
 Useful URL flags: `?test` (frozen clock, drive with `window.__game.advance(n)`; `__game.drop()` drops a fuel canister),
-`?snow=0`, `?mouse=delta|stick`.
+`?seed=n`, `?level=easy|hard|oldschool`, `?snow=0`, `?mouse=delta|stick`.
 
 **Run the tests**
 ```sh
@@ -330,6 +340,7 @@ unit tests in 26 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
+| `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
 | `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
