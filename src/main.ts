@@ -9,7 +9,7 @@ import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
 import { dropCanister, type Canister } from './sim/canister';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
-import { bestText, crashLeak, engineNews, scoreText, showFeed, updateFeed, type FeedEntry } from './render/feed';
+import { bestText, feedHtml, newsOf, scoreText, updateFeed, type FeedEntry } from './render/feed';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -233,23 +233,14 @@ function tick() {
   prevPresents = run.cannon.presents;
   if (mouseMode() === 'stick') run = { ...run, sleigh: stickAim(run.sleigh, stickX, stickY, TICK * sensitivity) };
   run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM);
-  feed = updateFeed(feed, run.cannon.scored, run.time, run.cannon.lostStreak, run.canisterNews, engineNews(prev, run.sleigh), crashLeak(prev, run.sleigh));
+  feed = updateFeed(feed, run.time, newsOf(prev, run));
   updateMarker();
   if (run.over) endRun();
 }
 
-// The feed: newest at the bottom, lines older than 5 s dimmed. All text
-// comes from the game's own fixed lists.
+// The feed: redrawn only when it changes.
 function drawFeed() {
-  const now = run.time;
-  const html = showFeed(feed, now)
-    .map((e) => {
-      const old = now - e.at > 5 ? ' old' : '';
-      if (e.kind === 'comment') return `<li class="comment${old}"><span class="who">${e.name}</span> ${e.text}</li>`;
-      const mood = e.kind === 'lost' || e.kind === 'fuel' || e.kind === 'leak' ? e.kind : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
-      return `<li class="${mood}${old}">${e.text}</li>`;
-    })
-    .join('');
+  const html = feedHtml(feed, run.time);
   if (html !== shownFeed) feedList.innerHTML = shownFeed = html;
 }
 
@@ -358,7 +349,7 @@ window.__game = {
     if (run.canister) return;
     const drops = run.drops + 1;
     run = { ...run, canister: dropCanister(run.sleigh, city, drops), drops, canisterNews: 'drop' };
-    feed = updateFeed(feed, [], run.time, 0, 'drop');
+    feed = updateFeed(feed, run.time, { canister: 'drop' });
   },
   cannon: () => ({ ...run.cannon, presents: run.cannon.presents.map((p) => ({ ...p })), delivered: [...run.cannon.delivered] }),
   advance(ticks) {

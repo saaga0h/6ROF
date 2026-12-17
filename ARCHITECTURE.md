@@ -38,8 +38,8 @@ flowchart LR
     MAIN -->|"state + Controls + Cannon + canister,<br/>once per screen refresh"| VIEW["src/render/view.ts + camera.ts<br/>+ flame.ts, draw only"]
     VIEW --> PX["canvas"]
     LV["src/sim/levels.ts + wind.ts<br/>helpers per level, wind on old school"] -.-> MAIN
-    MAIN -->|"each tick: landings, a lost streak,<br/>canister, engine news, a crash's leak"| FEED["src/render/feed.ts + comments.ts<br/>the feed and its comments"]
-    FEED -.->|"lines on screen"| MAIN
+    MAIN -->|"each tick: updateFeed(feed, now,<br/>newsOf(prev, run))"| FEED["src/render/feed.ts + comments.ts<br/>the feed and its comments"]
+    FEED -.->|"feedHtml(): the lines on screen"| MAIN
     MAIN --> HTML["HUD, feed, start / end screens<br/>(HTML over the canvas)"]
 ```
 
@@ -219,7 +219,8 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
 | Feed words (points lines, fuel lines) | `WORDS`, `FUEL_LINES` in `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
 | Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
-| The feed: how long lines stay, how many show, the comment queue (`PACE`, `MAX_WAITING`) | `src/render/feed.ts` (`updateFeed()`, `queue()`, `showFeed()`) |
+| The feed: how long lines stay, how many show, when they dim, the comment queue (`PACE`, `MAX_WAITING`) | `src/render/feed.ts` (`updateFeed()`, `queue()`, `showFeed()`, `feedHtml()`; `FEED_LIFE`, `FEED_LINES`, `DIM_AFTER`) |
+| What news the feed gets from a tick | `newsOf(before, run)` → `FeedNews` in `src/render/feed.ts`; a new kind of news is a new `FeedNews` field |
 | Viewers on the engine: when they speak (sputter, stall, empty) and how often | `engineNews()` and `updateFeed()` in `src/render/feed.ts`; their lines in `POOLS.sputter`, `.stall`, `.empty` in `comments.ts` |
 | A crash's fuel leak in the feed: the "Fuel leak −n" line and the street's comments | `crashLeak()` and `updateFeed()` in `src/render/feed.ts`; `leakComments()` and `POOLS.leak` in `comments.ts`; the leak itself is `leakAhead()` / `LEAK_RATE` in `src/sim/engine.ts` |
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |

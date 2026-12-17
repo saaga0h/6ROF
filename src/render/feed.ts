@@ -3,14 +3,12 @@
 // Misses get cheerful words too: missing is a little game of its own. After
 // each points line, residents' or passers-by's comments trickle in
 // (comments.ts); the feed holds them until their time comes.
-import { MAX_STREAK } from '../sim/config';
-import { commentsFor, engineComments, leakComments, type Comment, type EngineNews } from './comments';
-import { SPUTTER } from '../sim/config';
+import { CANISTER_FUEL, MAX_STREAK, SPUTTER } from '../sim/config';
+import { leakAhead } from '../sim/engine';
 import type { Sleigh } from '../sim/flight';
 import type { Scored } from '../sim/presents';
-import type { CanisterNews } from '../sim/run';
-import { CANISTER_FUEL } from '../sim/config';
-import { leakAhead } from '../sim/engine';
+import type { CanisterNews, Run } from '../sim/run';
+import { commentsFor, engineComments, leakComments, type Comment, type EngineNews } from './comments';
 
 export interface FeedEntry {
   kind: 'score' | 'comment' | 'lost' | 'fuel' | 'leak';
@@ -23,8 +21,19 @@ export interface FeedEntry {
   at: number; // game time it landed, s
 }
 
+// What happened in a tick that the feed reports. All optional: nothing new
+// by default.
+export interface FeedNews {
+  scored?: readonly Scored[]; // presents that landed
+  lostStreak?: number; // a streak that just broke (2+ gets a line)
+  canister?: CanisterNews | null; // a fuel canister dropped, caught or lost
+  engine?: EngineNews | null; // the engine started to sputter, stalled or ran dry
+  leak?: number; // the fuel a crash that just happened will leak
+}
+
 const FEED_LIFE = 8; // seconds a line stays
 const FEED_LINES = 16; // at most this many on screen
+const DIM_AFTER = 5; // s: older lines are dimmed
 const PACE = 0.5; // s: queued comments come at most this often
 const MAX_WAITING = 20; // queued comments beyond this: the oldest waiting are skipped
 
@@ -46,17 +55,14 @@ export function feedLine(s: Scored): string {
 
 const FUEL_LINES: Record<CanisterNews, string> = { drop: 'FUEL DROP!', caught: `+${CANISTER_FUEL} FUEL`, lost: 'Fuel drop lost' };
 
-// Drop lines older than FEED_LIFE (counted from when they showed). News
-// shows at once: each landing's points line, a "streak lost" line if a streak
-// of 2+ just broke, a line if a fuel canister dropped, was caught or was
-// lost, viewers on the engine news (not again while they're still in the
-// feed), and a crash's fuel leak, if any (`leak`: the fuel it will leak).
-// Residents', passers-by's and the street's comments on a leak queue (see
-// queue()).
-export function updateFeed(
-  feed: readonly FeedEntry[], scored: readonly Scored[], now: number, lostStreak = 0,
-  canister: CanisterNews | null = null, engine: EngineNews | null = null, leak = 0,
-): FeedEntry[] {
+// The feed after a tick's news. Lines older than FEED_LIFE (counted from
+// when they showed) go. News shows at once: each landing's points line, a
+// "streak lost" line if a streak of 2+ just broke, a line if a fuel canister
+// dropped, was caught or was lost, viewers on the engine news (not again
+// while they're still in the feed), and a crash's fuel leak. Residents',
+// passers-by's and the street's comments on a leak queue (see queue()).
+export function updateFeed(feed: readonly FeedEntry[], now: number, news: FeedNews = {}): FeedEntry[] {
+  const { scored = [], lostStreak = 0, canister = null, engine = null, leak = 0 } = news;
   const kept = feed.filter((e) => now - e.at <= FEED_LIFE);
   const sayEngine = engine !== null && !kept.some((e) => e.about === engine);
   const queued = (id: number) => (c: Comment): FeedEntry =>
@@ -89,6 +95,17 @@ function queue(kept: readonly FeedEntry[], waiting: FeedEntry[], now: number): F
   });
 }
 
+// A tick's news, read off the run after it (before: the sleigh a tick ago).
+export function newsOf(before: Sleigh, run: Run): FeedNews {
+  return {
+    scored: run.cannon.scored,
+    lostStreak: run.cannon.lostStreak,
+    canister: run.canisterNews,
+    engine: engineNews(before, run.sleigh),
+    leak: crashLeak(before, run.sleigh),
+  };
+}
+
 // What happened to the engine between two sleigh states, if anything worth
 // a comment: it stalled, the tank ran empty, or it started to sputter (the
 // most serious if several at once).
@@ -107,6 +124,20 @@ export function crashLeak(before: Sleigh, after: Sleigh): number {
 // What's on screen: the lines whose time has come, oldest first, the last FEED_LINES.
 export function showFeed(feed: readonly FeedEntry[], now: number): FeedEntry[] {
   return feed.filter((e) => e.at <= now).sort((a, b) => a.at - b.at).slice(-FEED_LINES);
+}
+
+// The list on screen, as HTML: one <li> per line showing, classed by kind
+// (index.html styles them), dimmed after DIM_AFTER. All text comes from the
+// game's own fixed lists, so it goes in as it is.
+export function feedHtml(feed: readonly FeedEntry[], now: number): string {
+  return showFeed(feed, now)
+    .map((e) => {
+      const old = now - e.at > DIM_AFTER ? ' old' : '';
+      if (e.kind === 'comment') return `<li class="comment${old}"><span class="who">${e.name}</span> ${e.text}</li>`;
+      const kind = e.kind !== 'score' ? e.kind : `score ${e.points > 0 ? 'hit' : e.points < 0 ? 'miss' : 'again'}`;
+      return `<li class="${kind}${old}">${e.text}</li>`;
+    })
+    .join('');
 }
 
 // The score line: "SCORE 135", plus " ×3" while a streak of 2+ is on (the

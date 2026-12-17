@@ -21,8 +21,6 @@
 //   lags far behind. A line stays 8 s from when it shows.
 // - Streak (round 2): a delivery at ×2 or more ends with " ×N". A broken
 //   streak of 2 or more gets its own line, "Streak of N lost", after the miss.
-// - The score reads "SCORE n" (real minus sign), plus " ×N" while a streak of
-//   2 or more is on (N capped at 5, the multiplier).
 // - Fuel canisters (Day 11): a line of their own when one drops ("FUEL
 //   DROP!"), is caught ("+30 FUEL") or is lost ("Fuel drop lost"), after that
 //   step's landings. No news, no line.
@@ -40,9 +38,18 @@
 //   crashLeak(before, after) tells from two sleigh states: the fuel a crash
 //   that just happened will leak (leakAhead), else 0. Nothing to leak (an
 //   empty tank), no line and no comments.
+// - Day 13, tidied: updateFeed(feed, now, news) takes what happened in a tick
+//   as one named object ({ scored, lostStreak, canister, engine, leak }, all
+//   optional: nothing new by default). newsOf(before, run) reads it off a run
+//   after a tick (before: the sleigh a tick ago). feedHtml(feed, now) is the
+//   list on screen: one <li> per line showing, classed by kind (a comment
+//   "comment" with its name in <span class="who">, "lost", "fuel", "leak",
+//   points "score hit" / "score miss" / "score again"), plus " old" once a
+//   line has shown for more than 5 s.
 import { describe, expect, it } from 'vitest';
 import { commentsFor, leakComments } from '../../src/render/comments';
-import { crashLeak, engineNews, feedLine, scoreText, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
+import { crashLeak, engineNews, feedHtml, feedLine, newsOf, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
+import { newRun } from '../../src/sim/run';
 import { POOLS } from '../../src/render/comments';
 import { at, near } from './helpers';
 import { leakAhead } from '../../src/sim/engine';
@@ -85,20 +92,20 @@ const scoreLines = (feed: FeedEntry[]) => feed.filter((e) => e.kind === 'score')
 describe('the feed', () => {
   it('adds the newest points line at the bottom', () => {
     let feed: FeedEntry[] = [];
-    feed = updateFeed(feed, [landing({ id: 1 })], 1);
-    feed = updateFeed(feed, [landing({ id: 2, outcome: 'miss', points: -1 })], 2);
+    feed = updateFeed(feed, 1, { scored: [landing({ id: 1 })] });
+    feed = updateFeed(feed, 2, { scored: [landing({ id: 2, outcome: 'miss', points: -1 })] });
     expect(scoreLines(feed).map((e) => [e.id, e.points, e.at])).toEqual([[1, 10, 1], [2, -1, 2]]);
     expect(scoreLines(feed)[1]!.text).toBe(feedLine(landing({ id: 2, outcome: 'miss', points: -1 })));
   });
   it('a line stays 8 s', () => {
-    const feed = updateFeed([], [landing({ id: 1 })], 10);
-    expect(scoreLines(updateFeed(feed, [], 18))).toHaveLength(1);
-    expect(scoreLines(updateFeed(feed, [], 18.01))).toHaveLength(0);
+    const feed = updateFeed([], 10, { scored: [landing({ id: 1 })] });
+    expect(scoreLines(updateFeed(feed, 18))).toHaveLength(1);
+    expect(scoreLines(updateFeed(feed, 18.01))).toHaveLength(0);
   });
   it("the comments follow the points line, in order, each shown when its time comes, and gone 8 s after it shows", () => {
     const hit = landing({ id: 5, home: { kind: 'house', height: 14 } }); // a few comments, under the pace
     const comments = commentsFor(hit, 10);
-    const feed = updateFeed([], [hit], 10);
+    const feed = updateFeed([], 10, { scored: [hit] });
     const queued = feed.filter((e) => e.kind === 'comment');
     expect(queued.map((e) => [e.name, e.text])).toEqual(comments.map((c) => [c.name, c.text]));
     queued.forEach((e, i) => expect(e.at, `comment ${i}`).toBeGreaterThanOrEqual(comments[i]!.at)); // not before its time
@@ -106,22 +113,22 @@ describe('the feed', () => {
     const first = queued[0]!.at;
     expect(showFeed(feed, first).map((e) => e.kind)).toEqual(['score', 'comment']);
     const last = queued[queued.length - 1]!.at;
-    expect(updateFeed(feed, [], last + 8).filter((e) => e.kind === 'comment').length).toBeGreaterThan(0);
-    expect(updateFeed(feed, [], last + 8.01)).toEqual([]);
+    expect(updateFeed(feed, last + 8).filter((e) => e.kind === 'comment').length).toBeGreaterThan(0);
+    expect(updateFeed(feed, last + 8.01)).toEqual([]);
   });
   it('on screen: at most 16 lines, the newest; the oldest go first', () => {
     const many = Array.from({ length: 18 }, (_, i) => landing({ id: i + 1, home: undefined, outcome: 'again', points: 0 }));
-    const feed = updateFeed([], many, 0);
+    const feed = updateFeed([], 0, { scored: many });
     expect(showFeed(feed, 0).map((e) => e.id)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]); // points lines; comments not yet
     let later = feed;
-    for (let t = 0.5; t <= 10; t += 0.5) later = updateFeed(later, [], t);
+    for (let t = 0.5; t <= 10; t += 0.5) later = updateFeed(later, t);
     const shown = showFeed(later, 10);
     expect(shown).toHaveLength(16);
     expect(shown.every((e) => e.kind === 'comment')).toBe(true); // by 10 s the comments are the newest
   });
 });
 
-describe('streak in the feed and the score', () => {
+describe('streak in the feed', () => {
   it('a delivery at ×2 or more ends with " ×N"; at ×1 nothing is added', () => {
     expect(feedLine(landing({ multiplier: 3, points: 30 }))).toMatch(/^\+30 .+ ×3$/);
     expect(feedLine(landing({ outcome: 'chimney', multiplier: 5, points: 125 }))).toMatch(/^\+125 .+ ×5$/);
@@ -129,33 +136,26 @@ describe('streak in the feed and the score', () => {
   });
   it('a broken streak of 2 or more: its own line after the miss; a "streak" of 1 gets none', () => {
     const miss = landing({ id: 4, outcome: 'miss', points: -1 });
-    expect(showFeed(updateFeed([], [miss], 0, 3), 0).map((e) => e.text)).toEqual([feedLine(miss), 'Streak of 3 lost']);
-    expect(showFeed(updateFeed([], [miss], 0, 1), 0).map((e) => e.text)).toEqual([feedLine(miss)]);
-    expect(showFeed(updateFeed([], [], 0, 2), 0).map((e) => e.text)).toEqual(['Streak of 2 lost']); // a crash
-  });
-  it('the score: plain, with a real minus sign, and ×N while a streak of 2+ is on (at most ×5)', () => {
-    expect(scoreText(0, 0)).toBe('SCORE 0');
-    expect(scoreText(-7, 0)).toBe('SCORE −7');
-    expect(scoreText(10, 1)).toBe('SCORE 10');
-    expect(scoreText(30, 2)).toBe('SCORE 30 ×2');
-    expect(scoreText(200, 7)).toBe('SCORE 200 ×5');
+    expect(showFeed(updateFeed([], 0, { scored: [miss], lostStreak: 3 }), 0).map((e) => e.text)).toEqual([feedLine(miss), 'Streak of 3 lost']);
+    expect(showFeed(updateFeed([], 0, { scored: [miss], lostStreak: 1 }), 0).map((e) => e.text)).toEqual([feedLine(miss)]);
+    expect(showFeed(updateFeed([], 0, { lostStreak: 2 }), 0).map((e) => e.text)).toEqual(['Streak of 2 lost']); // a crash
   });
 });
 
 describe('fuel canisters in the feed', () => {
   it('a drop, a catch and a loss each get their own line, kind "fuel"', () => {
     for (const [news, text] of [['drop', 'FUEL DROP!'], ['caught', '+30 FUEL'], ['lost', 'Fuel drop lost']] as const) {
-      const shown = showFeed(updateFeed([], [], 5, 0, news), 5);
+      const shown = showFeed(updateFeed([], 5, { canister: news }), 5);
       expect(shown.map((e) => [e.kind, e.text])).toEqual([['fuel', text]]);
     }
   });
   it('after the landings of that step', () => {
     const hit = landing({ id: 2 });
-    const lines = showFeed(updateFeed([], [hit], 5, 0, 'drop'), 5).filter((e) => e.kind !== 'comment');
+    const lines = showFeed(updateFeed([], 5, { scored: [hit], canister: 'drop' }), 5).filter((e) => e.kind !== 'comment');
     expect(lines.map((e) => e.text)).toEqual([feedLine(hit), 'FUEL DROP!']);
   });
   it('no news, no line', () => {
-    expect(updateFeed([], [], 5, 0, null)).toEqual([]);
+    expect(updateFeed([], 5, { canister: null })).toEqual([]);
   });
 });
 
@@ -179,7 +179,7 @@ describe('the engine in the chat', () => {
   });
   for (const [news, pool] of [['sputter', POOLS.sputter], ['stall', POOLS.stall], ['empty', POOLS.empty]] as const) {
     it(`"${news}": two viewers comment from its own list, trickling in within 3 s`, () => {
-      const feed = updateFeed([], [], 10, 0, null, news);
+      const feed = updateFeed([], 10, { engine: news });
       expect(feed).toHaveLength(2);
       for (const e of feed) {
         expect(e.kind).toBe('comment');
@@ -191,12 +191,12 @@ describe('the engine in the chat', () => {
     });
   }
   it("the same warning doesn't come again while its comments are in the feed; after they're gone, or another warning, it does", () => {
-    const feed = updateFeed([], [], 10, 0, null, 'sputter');
-    expect(updateFeed(feed, [], 15, 0, null, 'sputter')).toHaveLength(2); // the first two, nothing new
-    expect(updateFeed(feed, [], 15, 0, null, 'stall')).toHaveLength(4);
+    const feed = updateFeed([], 10, { engine: 'sputter' });
+    expect(updateFeed(feed, 15, { engine: 'sputter' })).toHaveLength(2); // the first two, nothing new
+    expect(updateFeed(feed, 15, { engine: 'stall' })).toHaveLength(4);
     const gone = Math.max(...feed.map((e) => e.at)) + 8.01;
-    expect(updateFeed(feed, [], gone, 0, null, 'sputter')).toHaveLength(2); // the old ones gone, two new
-    expect(updateFeed(feed, [], gone, 0, null, 'sputter').every((e) => e.at > gone)).toBe(true);
+    expect(updateFeed(feed, gone, { engine: 'sputter' })).toHaveLength(2); // the old ones gone, two new
+    expect(updateFeed(feed, gone, { engine: 'sputter' }).every((e) => e.at > gone)).toBe(true);
   });
 });
 
@@ -207,7 +207,7 @@ describe('the queue: news at once, comments one at a time', () => {
     const hit = landing({ id: 5, home: BIG });
     const natural = commentsFor(hit, 10);
     expect(natural.length, 'precondition: a big block').toBeGreaterThanOrEqual(15);
-    const queued = queuedOf(updateFeed([], [hit], 10));
+    const queued = queuedOf(updateFeed([], 10, { scored: [hit] }));
     expect(queued.map((e) => e.text)).toEqual(natural.map((c) => c.text));
     queued.forEach((e, i) => {
       expect(e.at, `comment ${i}`).toBeGreaterThanOrEqual(natural[i]!.at);
@@ -215,33 +215,33 @@ describe('the queue: news at once, comments one at a time', () => {
     });
   });
   it('news shows at once, ahead of the queue: points, FUEL DROP, a lost streak', () => {
-    let feed = updateFeed([], [landing({ id: 5, home: BIG })], 10);
+    let feed = updateFeed([], 10, { scored: [landing({ id: 5, home: BIG })] });
     const miss = landing({ id: 6, outcome: 'miss', points: -1, home: undefined });
-    feed = updateFeed(feed, [miss], 11, 3, 'drop');
+    feed = updateFeed(feed, 11, { scored: [miss], lostStreak: 3, canister: 'drop' });
     for (const text of [feedLine(miss), 'Streak of 3 lost', 'FUEL DROP!']) {
       expect(feed.find((e) => e.text === text)?.at, text).toBe(11);
     }
     expect(showFeed(feed, 11).slice(-3).map((e) => e.text)).toEqual([feedLine(miss), 'Streak of 3 lost', 'FUEL DROP!']);
   });
   it("a later landing's comments wait behind the earlier ones", () => {
-    let feed = updateFeed([], [landing({ id: 5, home: BIG })], 10);
+    let feed = updateFeed([], 10, { scored: [landing({ id: 5, home: BIG })] });
     const firstLast = Math.max(...queuedOf(feed).map((e) => e.at));
-    feed = updateFeed(feed, [landing({ id: 6, home: { kind: 'house', height: 10 } })], 11);
+    feed = updateFeed(feed, 11, { scored: [landing({ id: 6, home: { kind: 'house', height: 10 } })] });
     const second = feed.filter((e) => e.kind === 'comment' && e.id === 6);
     expect(second.length).toBeGreaterThan(0);
     for (const e of second) expect(e.at).toBeGreaterThanOrEqual(firstLast + 0.5 - 1e-9);
   });
   it('waiting comments keep their place as time goes on (no reshuffling)', () => {
-    const feed = updateFeed([], [landing({ id: 5, home: BIG })], 10);
+    const feed = updateFeed([], 10, { scored: [landing({ id: 5, home: BIG })] });
     let later = feed;
-    for (let t = 10.5; t <= 14; t += 0.5) later = updateFeed(later, [], t);
+    for (let t = 10.5; t <= 14; t += 0.5) later = updateFeed(later, t);
     const before = queuedOf(feed).filter((e) => e.at > 14).map((e) => [e.text, e.at]);
     const after = queuedOf(later).filter((e) => e.at > 14).map((e) => [e.text, e.at]);
     expect(after).toEqual(before);
   });
   it('at most 20 wait: the oldest waiting are skipped, the newest kept', () => {
     const blocks = [5, 6, 7].map((id) => landing({ id, home: BIG }));
-    const feed = updateFeed([], blocks, 10);
+    const feed = updateFeed([], 10, { scored: blocks });
     const waiting = feed.filter((e) => e.kind === 'comment' && e.at > 10);
     expect(waiting).toHaveLength(20);
     const last = commentsFor(blocks[2]!, 10).map((c) => c.text);
@@ -249,7 +249,7 @@ describe('the queue: news at once, comments one at a time', () => {
   });
   it("the engine warnings don't wait: with 20 in the queue, they still come within 3 s", () => {
     const blocks = [5, 6, 7].map((id) => landing({ id, home: BIG }));
-    const feed = updateFeed(updateFeed([], blocks, 10), [], 10.5, 0, null, 'sputter');
+    const feed = updateFeed(updateFeed([], 10, { scored: blocks }), 10.5, { engine: 'sputter' });
     const warnings = feed.filter((e) => POOLS.sputter.includes(e.text));
     expect(warnings).toHaveLength(2);
     for (const e of warnings) expect(e.at).toBeLessThanOrEqual(13.5);
@@ -266,11 +266,11 @@ describe('a crash leaks fuel: in the feed', () => {
     expect(crashLeak(hit, at({})), 'recovered').toBe(0);
   });
   it('a quiet line, "Fuel leak −n", rounded up, kind "leak", at once', () => {
-    const shown = showFeed(updateFeed([], [], 5, 0, null, null, 7.2), 5);
+    const shown = showFeed(updateFeed([], 5, { leak: 7.2 }), 5);
     expect(shown.map((e) => [e.kind, e.text])).toEqual([['leak', 'Fuel leak −8']]);
   });
   it('then 1–2 people on the street, from the leak list, queued like residents (within 3 s here)', () => {
-    const feed = updateFeed([], [], 5, 0, null, null, 7.2);
+    const feed = updateFeed([], 5, { leak: 7.2 });
     const said = feed.filter((e) => e.kind === 'comment');
     expect(said.map((e) => e.text)).toEqual(leakComments(5).map((c) => c.text));
     for (const e of said) {
@@ -280,8 +280,8 @@ describe('a crash leaks fuel: in the feed', () => {
     }
   });
   it('they queue behind earlier comments', () => {
-    const block = updateFeed([], [landing({ id: 5, home: { kind: 'apartment', height: 35 } })], 5);
-    const feed = updateFeed(block, [], 5.5, 0, null, null, 7.2);
+    const block = updateFeed([], 5, { scored: [landing({ id: 5, home: { kind: 'apartment', height: 35 } })] });
+    const feed = updateFeed(block, 5.5, { leak: 7.2 });
     const street = feed.filter((e) => e.kind === 'comment' && POOLS.leak.includes(e.text));
     const last = Math.max(...feed.filter((e) => e.kind === 'comment' && !POOLS.leak.includes(e.text)).map((e) => e.at));
     expect(street.length).toBeGreaterThan(0);
@@ -289,10 +289,56 @@ describe('a crash leaks fuel: in the feed', () => {
   });
   it('after the other news of that step: points, then the lost streak, then the leak', () => {
     const miss = landing({ id: 3, outcome: 'miss', points: -1 });
-    const lines = showFeed(updateFeed([], [miss], 5, 3, null, null, 7.2), 5).filter((e) => e.kind !== 'comment');
+    const lines = showFeed(updateFeed([], 5, { scored: [miss], lostStreak: 3, leak: 7.2 }), 5).filter((e) => e.kind !== 'comment');
     expect(lines.map((e) => e.text)).toEqual([feedLine(miss), 'Streak of 3 lost', 'Fuel leak −8']);
   });
   it('nothing to leak, nothing said', () => {
-    expect(updateFeed([], [], 5, 0, null, null, 0)).toEqual([]);
+    expect(updateFeed([], 5, { leak: 0 })).toEqual([]);
+  });
+});
+
+describe('a tick\'s news, read off the run', () => {
+  it('newsOf: the landings, a lost streak, the canister, the engine and a crash\'s leak', () => {
+    const hit = landing({ id: 4 });
+    const before = at({ heat: 0.3, fuel: 50 });
+    const run = { ...newRun(), canisterNews: 'caught' as const, sleigh: at({ heat: 0.2, fuel: 50, crashed: true, stunLeft: 2 }) };
+    const news = newsOf(before, { ...run, cannon: { ...run.cannon, scored: [hit], lostStreak: 2 } });
+    expect(news).toEqual({ scored: [hit], lostStreak: 2, canister: 'caught', engine: 'sputter', leak: 8 });
+  });
+  it('newsOf: a quiet tick, nothing to say', () => {
+    const run = newRun();
+    const news = newsOf(run.sleigh, run);
+    expect(updateFeed([], 0, news)).toEqual([]);
+  });
+});
+
+describe('the list on screen', () => {
+  const line = (over: Partial<FeedEntry>): FeedEntry => ({ kind: 'score', id: 1, text: 'x', points: 0, at: 10, ...over });
+  it('one <li> per line, classed by kind; a comment has its name in <span class="who">', () => {
+    const feed = [
+      line({ text: '+25 Down the chimney!', points: 25, at: 1 }),
+      line({ text: '−1 Splat', points: -1, at: 2 }),
+      line({ text: '0 Twice as nice?', points: 0, at: 3 }),
+      line({ kind: 'comment', name: '@elf_on_a_shelf', text: 'Yay 🎉', at: 4 }),
+      line({ kind: 'lost', text: 'Streak of 3 lost', at: 5 }),
+      line({ kind: 'fuel', text: 'FUEL DROP!', at: 6 }),
+      line({ kind: 'leak', text: 'Fuel leak −8', at: 7 }),
+    ];
+    expect(feedHtml(feed, 7)).toBe([
+      '<li class="score hit old">+25 Down the chimney!</li>',
+      '<li class="score miss">−1 Splat</li>',
+      '<li class="score again">0 Twice as nice?</li>',
+      '<li class="comment"><span class="who">@elf_on_a_shelf</span> Yay 🎉</li>',
+      '<li class="lost">Streak of 3 lost</li>',
+      '<li class="fuel">FUEL DROP!</li>',
+      '<li class="leak">Fuel leak −8</li>',
+    ].join(''));
+  });
+  it('" old" once a line has shown for more than 5 s, not at 5 s', () => {
+    expect(feedHtml([line({ at: 10 })], 15)).toBe('<li class="score again">x</li>');
+    expect(feedHtml([line({ at: 10 })], 15.01)).toBe('<li class="score again old">x</li>');
+  });
+  it('only what showFeed shows: not a comment before its time', () => {
+    expect(feedHtml([line({ kind: 'comment', name: '@a', at: 12 })], 11)).toBe('');
   });
 });
