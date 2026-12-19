@@ -289,6 +289,12 @@ describe('landing marker', () => {
     near(wall.normal.z, 1, 1e-9, 'wall faces south');
     expect(wall.delivers).toBe(false);
   });
+  it('names the home it would deliver to (Day 14: it glows); none on a miss', () => {
+    expect(predictLanding(LEVEL, cityWith([HOME]), [])!.home).toBe(homeKey(HOME));
+    expect(predictLanding(LEVEL, EMPTY, [])!.home).toBeUndefined();
+    expect(predictLanding(LEVEL, cityWith([HOME]), [homeKey(HOME)])!.home).toBeUndefined();
+    expect(predictLanding(LEVEL, cityWith([{ ...HOME, kind: 'office' }]), [])!.home).toBeUndefined();
+  });
   it('no marker while crashed: nothing can be fired', () => {
     expect(predictLanding(at({ y: 30, crashed: true, stunLeft: 1 }), EMPTY, [])).toBeUndefined();
   });
@@ -308,6 +314,7 @@ describe('landing marker', () => {
       expect(p.landed, label).toBe(true);
       expect([m.x, m.y, m.z], label).toEqual([p.x, p.y, p.z]);
       expect(m.delivers, label).toBe(c.delivered.length === 1);
+      expect(m.home, label).toBe(c.delivered[0]);
     }
   });
 });

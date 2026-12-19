@@ -170,7 +170,7 @@ sequenceDiagram
 
     loop every screen refresh
         M->>V: render(…, cannon with presents blended between ticks, marker)
-        Note over V: boxes, parachutes, fading trails (look only)<br/>delivered homes glow (cityBoxes marks them lit)<br/>marker skylight: a spotlight from the sky + faint cone,<br/>gold = would deliver, grey = miss
+        Note over V: boxes, parachutes, fading trails (look only)<br/>delivered homes glow (cityBoxes marks them lit)<br/>marker: a headlight on the spot (gold = would deliver, grey = miss)<br/>+ the home in sight: a pulsing gold highlight
     end
 ```
 
@@ -218,7 +218,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | How it looks while moving (camera, banking) | `src/render/camera.ts` and `follow()` in `src/render/view.ts`; banking in `src/render/sleigh.ts` |
 | Adding something to draw | a new part in `src/render/` like `marker.ts` (an `object` for the scene and a `draw()`), added and drawn in `createView()` in `view.ts`; anything tests need goes in `ViewStats` |
 | How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
-| How presents and delivered homes look (parachute, trail, glow) | `src/render/presents.ts`; the landing marker (the skylight: a spotlight and its cone) in `src/render/marker.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `src/render/buildings.ts` |
+| How presents and delivered homes look (parachute, trail, glow) | `src/render/presents.ts`; the landing marker's headlight in `src/render/marker.ts`, the home in sight (gold light added over its box; its pulse in `src/render/homeInSight.ts`) in `src/render/buildings.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `src/render/buildings.ts` |
 | How the city and the ground are drawn (boxes, outlines, roofs, terrain, street lines, how far) | `src/render/buildings.ts`, `src/render/ground.ts`; which boxes and `VIEW_CELLS` in `src/render/cityBoxes.ts`; the sky dome and stars in `src/render/sky.ts` |
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
@@ -328,8 +328,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-19 run: 485
-unit tests in 29 files, ~4 s; 67 e2e tests in 12 files, ~14 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-19 run: 490
+unit tests in 30 files, ~4 s; 68 e2e tests in 12 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -339,7 +339,7 @@ unit tests in 29 files, ~4 s; 67 e2e tests in 12 files, ~14 s locally; all green
 | `tests/unit/hills-flight.test.ts` | 9 | following the ground over hills |
 | `tests/unit/roofs-collision.test.ts`, `chimney-collision.test.ts` | 11 + 4 | pointed roofs, chimneys |
 | `tests/unit/camera.test.ts` | 5 | chase-camera easing (look only) |
-| `tests/unit/presents.test.ts` | 37 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present), drifting in the wind |
+| `tests/unit/presents.test.ts` | 38 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present, the home it would deliver to), drifting in the wind |
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
 | `tests/unit/feed.test.ts` | 40 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments; a tick's news read off the run (`newsOf`), the list's HTML (`feedHtml`) |
@@ -352,12 +352,13 @@ unit tests in 29 files, ~4 s; 67 e2e tests in 12 files, ~14 s locally; all green
 | `tests/unit/canister.test.ts` | 9 | where a canister drops (cone ahead, 60 m up, same seed same spot), 10 s of falling in the real city, falling and drifting, landing on street or rooftop; reachable by a sleigh flying at it (90 drops) |
 | `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
-| `tests/unit/city-boxes.test.ts` | 10 | what the view draws, incl. delivered homes lit (2) |
+| `tests/unit/city-boxes.test.ts` | 11 | what the view draws, incl. delivered homes lit (2), each building's home |
+| `tests/unit/home-in-sight.test.ts` | 3 | the home in sight's pulse: every 1.6 s, 0.12–0.3 gold light, smooth |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
-| `tests/e2e/levels.spec.ts` | 7 | level picker remembered, URL wins; marker on easy only; the skylight's faint cone shows above the sleigh in level flight, nothing is drawn over the sleigh, and it lights a pool on the street with no dark cross (canvas pixels, easy vs. hard); glow after a real delivery |
+| `tests/e2e/levels.spec.ts` | 8 | level picker remembered, URL wins; marker on easy only; the headlight draws nothing over the sleigh and lights a pool on the street with no dark cross (canvas pixels, easy vs. hard); the home in sight glows and pulses on easy, never on hard; glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, deliveries for fuel) |
 | `tests/e2e/restart.spec.ts` | 7 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels, and in two tabs (never lowered, shown live); NEW RUN and level change mid-run |
@@ -379,4 +380,4 @@ Grep for every value the changed constant feeds:
 `grep -rn "32.207\|27.793" tests` finds the climb ones.
 
 **Not covered by tests yet** (known gaps on the input path):
-- How presents and the marker look (parachute, trail, glow, the skylight's gold), and how smoke and snow drift: checked by eye from screenshots, not by tests. The skylight is pixel-checked (grey) only as added light: that its spotlight really lights the pool, beyond what the cone adds, is checked by eye.
+- How presents and the marker look (parachute, trail, glow, the headlight's gold, the home in sight's highlight), and how smoke and snow drift: checked by eye from screenshots, not by tests. The headlight is pixel-checked (grey) only as added light; the home in sight through `ViewStats` (which home, how strongly it glows), since it is often behind a nearer building.

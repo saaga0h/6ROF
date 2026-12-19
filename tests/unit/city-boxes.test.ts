@@ -115,6 +115,11 @@ describe('delivered homes', () => {
   for (let cz = -5; cz <= 5; cz++) for (let cx = -5; cx <= 5; cx++) sim.push(...city.buildingsInCell(cx, cz));
   const homes = sim.filter((b) => b.kind !== 'office');
 
+  it('every building drawn names its home, so the view can find the home in sight (Day 14)', () => {
+    const boxes = cityBoxes(city, 0, 0, 5).buildings;
+    expect(boxes).toHaveLength(sim.length);
+    sim.forEach((b, i) => expect(boxes[i]!.home, `building ${i}`).toBe(homeKey(b)));
+  });
   it('nothing is lit before any delivery', () => {
     expect(cityBoxes(city, 0, 0, 5).buildings.filter((b) => b.lit)).toHaveLength(0);
   });

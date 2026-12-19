@@ -36,7 +36,8 @@ export interface ViewStats {
   roofs: number; // pointed roofs being drawn
   presents: number; // presents being drawn
   lit: number; // delivered homes glowing in view
-  marker: { x: number; y: number; z: number; delivers: boolean; screen: { x: number; y: number } | null } | null; // landing marker, if shown, and its spot on the canvas in pixels (null: behind the camera)
+  marker: { x: number; y: number; z: number; delivers: boolean; home: string | null; screen: { x: number; y: number } | null } | null; // landing marker, if shown, the home it would deliver to, and its spot on the canvas in pixels (null: behind the camera)
+  homeInSight: { home: string; glow: number } | null; // the home glowing gold, and how strongly now
   smoke: number; // chimney smoke plumes drawn
   flame: Flame; // the sleigh's exhaust flame: the engine heat (size 0 = none)
   canister: { x: number; y: number; z: number; beam: number } | null; // a fuel canister drawn, and how far its light column reaches above it
@@ -44,7 +45,8 @@ export interface ViewStats {
 
 export interface View {
   // dt: seconds since the last render, for smoothing (camera lag, banking).
-  // marker: where a present fired now would land (only when that helper is on).
+  // marker: where a present fired now would land (only when that helper is on):
+  // the headlight shines on it, and the home it would deliver to glows.
   // air: how the air moves (wind, old school): snow and chimney smoke drift with it.
   // canister: a fuel canister in the air, drawn under its light column.
   render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air, canister?: Canister | null): void;
@@ -154,14 +156,16 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         smoke: smoke.plumes(),
         flame: sleigh.flame(),
         canister: canister.shown(),
-        marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers, screen: onScreen(marker.object.position) } : null,
+        marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers, home: shownMarker.home ?? null, screen: onScreen(marker.object.position) } : null,
+        homeInSight: buildings.homeInSight(),
       };
     },
     render(s, controls, dt, cannon, landing, air = { x: 0, z: 0 }, fuelDrop = null) {
       lastSleigh = { x: s.x, z: s.z };
       showCity(cellOf(s.x), cellOf(s.z), cannon?.delivered ?? []);
+      buildings.showHome(landing?.home, dt);
       presents.draw(cannon?.presents ?? []);
-      marker.draw(landing);
+      marker.draw(landing, s);
       smoke.draw(s, air, dt);
       canister.draw(fuelDrop, dt);
       sleigh.draw(s, controls, dt);

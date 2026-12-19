@@ -16,6 +16,7 @@ export interface DrawBox {
   kind?: BuildingKind;
   colour: number;
   lit?: boolean; // a delivered home: drawn in DELIVERED_COLOUR
+  home?: string; // a building's homeKey (not chimneys)
   angle?: number; // turned about (pivotX, pivotZ)
   pivotX?: number;
   pivotZ?: number;
@@ -64,7 +65,7 @@ export function cityBoxes(
         buildings.push({
           minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base, top: base + b.height,
           ...(delivered.has(homeKey(b)) ? { lit: true, colour: DELIVERED_COLOUR } : { colour: family[Math.floor(b.shade * family.length) % family.length]! }),
-          kind, ...turn,
+          kind, home: homeKey(b), ...turn,
         });
         for (const c of b.chimneys ?? []) {
           chimneys.push({ minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, bottom: c.base, top: c.top, colour: CHIMNEY_COLOUR, ...turn });

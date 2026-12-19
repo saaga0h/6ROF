@@ -212,6 +212,7 @@ export interface Landing {
   z: number;
   normal: Vec; // of the surface it rests on
   delivers: boolean; // a home's rooftop that hasn't had its present yet
+  home?: string; // that home (its homeKey), when it delivers
 }
 
 // The landing marker: where a present fired now would come to rest. The very
@@ -233,7 +234,10 @@ export function predictLanding(sleigh: Sleigh, city: City, delivered: readonly s
   const after = [...delivered];
   for (let t = 0; t < 60; t += MAX_SUBSTEP) {
     const { present, normal } = fly(p, MAX_SUBSTEP, cached, after);
-    if (normal) return { x: present.x, y: present.y, z: present.z, normal, delivers: after.length > delivered.length };
+    if (normal) {
+      const home = after.length > delivered.length ? after[after.length - 1] : undefined;
+      return { x: present.x, y: present.y, z: present.z, normal, delivers: home !== undefined, ...(home !== undefined && { home }) };
+    }
     p = present;
   }
   return undefined; // still falling after a minute: nowhere to show

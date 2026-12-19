@@ -1,7 +1,7 @@
 // Difficulty levels in the real game (Day 7, round 2): the start-screen
 // picker, the landing marker (easy only) and the delivered-home glow (every
 // level). What each level turns on is pinned in tests/unit/levels.test.ts.
-// Day 14: on easy the marker is a skylight: a faint spotlight from the sky.
+// Day 14: on easy the marker is the headlight, and the home in sight glows.
 import { expect, test, type Page } from '@playwright/test';
 
 async function open(page: Page, query: string) {
@@ -59,7 +59,7 @@ const at = (p: Pixels, x: number, y: number) => p.data.slice((y * p.width + x) *
 const dist = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 
 // Day 14: the same flight drawn on hard and on easy. The frames are the same
-// but for the skylight, so the pixels that differ are its light. `fly` steers,
+// but for the headlight, so the pixels that differ are its light. `fly` steers,
 // on the mouse (pointer locked).
 async function hardAndEasy(page: Page, fly: () => Promise<void>) {
   await open(page, '&test&level=hard&mouse=delta');
@@ -89,22 +89,6 @@ async function levelFlight(page: Page) {
   return { ...frames, sleigh };
 }
 
-test('easy: the faint skylight shows above the sleigh in front of the spot', async ({ page }) => {
-  const { hard, easy, cx, cy, sleigh } = await levelFlight(page);
-  let top = cy;
-  while (sleigh(cx, top - 1)) top--; // the sleigh's top edge above the spot
-  const light: number[] = []; // how much lighter each changed pixel is
-  for (let y = top - 20; y < top; y++) {
-    for (let x = cx - 3; x <= cx + 3; x++) {
-      const [e, h] = [at(easy, x, y), at(hard, x, y)];
-      if (dist(e, h) > 0) light.push(lighter(e, h));
-    }
-  }
-  expect(light.length, 'the skylight, above the sleigh').toBeGreaterThanOrEqual(5);
-  expect(Math.min(...light), 'light: lighter than what is behind it').toBeGreaterThan(0);
-  expect(Math.max(...light) / 3, 'faint: only a little lighter').toBeLessThan(90);
-});
-
 test('easy: nothing is drawn over the sleigh in front of the spot (it stays solid)', async ({ page }) => {
   const { hard, easy, cx, cy, sleigh } = await levelFlight(page);
   let checked = 0;
@@ -119,7 +103,7 @@ test('easy: nothing is drawn over the sleigh in front of the spot (it stays soli
 });
 
 // Nose up, the spot is in the open on the street below the sleigh.
-test('easy: the skylight lights a pool on the street where a present would land, and draws nothing on it', async ({ page }) => {
+test('easy: the headlight lights a pool on the street where a present would land, and draws nothing on it', async ({ page }) => {
   const { hard, easy, cx, cy } = await hardAndEasy(page, aim(page, -60, 30));
   const [r, , b] = at(hard, cx, cy);
   expect(b! - r!, 'precondition: the blue-grey street is drawn there').toBeGreaterThan(10);
@@ -153,6 +137,58 @@ async function deliver(page: Page) {
   await page.keyboard.up('Space');
   expect(await page.evaluate(() => window.__game.cannon().delivered.length), 'a real delivery').toBeGreaterThan(0);
 }
+
+// Fly the delivery route until a present fired now would deliver (no firing).
+async function aimAtAHome(page: Page) {
+  const hold = async (keys: string[], ticks: number) => {
+    for (const k of keys) await page.keyboard.down(k);
+    await page.evaluate((n) => window.__game.advance(n), ticks);
+    for (const k of keys) await page.keyboard.up(k);
+  };
+  await hold(['ArrowUp'], 240);
+  await hold(['ArrowRight'], 15);
+  for (let i = 0; i < 600; i++) {
+    const m = (await view(page)).marker;
+    if (m?.delivers) return m;
+    await page.evaluate(() => window.__game.advance(1));
+  }
+  throw new Error('never aimed at a home');
+}
+
+test('easy: the home a present would deliver to glows, pulsing; nothing glows on a miss', async ({ page }) => {
+  await open(page, '&test&level=easy');
+  await page.evaluate(() => window.__game.advance(1));
+  expect((await view(page)).marker!.delivers, 'precondition: the start aims at the street').toBe(false);
+  expect((await view(page)).homeInSight, 'a miss: nothing glows').toBeNull();
+  const marker = await aimAtAHome(page);
+  const first = (await view(page)).homeInSight!;
+  expect(first.home).toBe(marker.home);
+  expect(first.glow, 'it lights up at its dimmest').toBeCloseTo(0.12, 2);
+  const glows = [first.glow];
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate(() => window.__game.advance(3)); // 0.05 s
+    const v = await view(page);
+    if (v.homeInSight?.home !== first.home) break; // the aim moved on
+    glows.push(v.homeInSight.glow);
+  }
+  expect(glows.length, 'aimed at it for 0.15 s at least').toBeGreaterThanOrEqual(4);
+  expect(glows.at(-1)!, 'and brightens: pulsing').toBeGreaterThan(first.glow + 0.01);
+});
+
+test('hard: no home glows, even aimed at one', async ({ page }) => {
+  await open(page, '&test&level=hard');
+  const hold = async (keys: string[], ticks: number) => {
+    for (const k of keys) await page.keyboard.down(k);
+    await page.evaluate((n) => window.__game.advance(n), ticks);
+    for (const k of keys) await page.keyboard.up(k);
+  };
+  await hold(['ArrowUp'], 240);
+  await hold(['ArrowRight'], 15);
+  for (let i = 0; i < 60; i++) {
+    expect((await view(page)).homeInSight).toBeNull();
+    await page.evaluate(() => window.__game.advance(5));
+  }
+});
 
 for (const level of ['hard', 'oldschool']) {
   test(`${level}: a delivered home glows, but there is no marker`, async ({ page }) => {
