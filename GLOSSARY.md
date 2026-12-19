@@ -60,6 +60,17 @@ cockpit view) join the same list. Old school also changes one rule: it has
 - In code: `Level`, `helpersFor()` and `rulesFor()` in `src/sim/levels.ts`; the marker is `predictLanding()` in `src/sim/presents.ts`.
 - Not: difficulty mode or game mode. "Level" never means a stage or map here.
 
+**Landing marker**: the easy-level helper: where a present fired now would
+land, shown by a **skylight**: a faint, wide cone of light from high in the sky
+(above the ceiling) down onto that spot, gold if it would deliver and grey if
+it would miss. It is a real light: it lights a pool on the roof, street or wall
+it falls on (and the sleigh, flying through it). In level flight the sleigh
+sits right in front of the spot; the cone's upper part shows above it. Like
+anything real it is hidden by what is in front of it: it hints, it doesn't aim
+for you.
+- In code: `predictLanding()` in `src/sim/presents.ts`; the skylight is `src/render/marker.ts`.
+- Not: target, crosshair, reticle (the reticle is the gold ring where the nose aims). Skylight: not a light column (that's the canister's: narrow, orange, pulsing, rising from the can).
+
 **Wind**: the air moving over the city, on old school only: a steady **base wind**
 plus short **gusts** on top. Presents drift with it under their parachute; the
 sleigh only feels a **strong gust** (over 6 m/s). There is no wind gauge: the

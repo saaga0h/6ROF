@@ -170,7 +170,7 @@ sequenceDiagram
 
     loop every screen refresh
         M->>V: render(…, cannon with presents blended between ticks, marker)
-        Note over V: boxes, parachutes, fading trails (look only)<br/>delivered homes glow (cityBoxes marks them lit)<br/>marker cross: gold = would deliver, grey = miss
+        Note over V: boxes, parachutes, fading trails (look only)<br/>delivered homes glow (cityBoxes marks them lit)<br/>marker skylight: a spotlight from the sky + faint cone,<br/>gold = would deliver, grey = miss
     end
 ```
 
@@ -218,7 +218,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | How it looks while moving (camera, banking) | `src/render/camera.ts` and `follow()` in `src/render/view.ts`; banking in `src/render/sleigh.ts` |
 | Adding something to draw | a new part in `src/render/` like `marker.ts` (an `object` for the scene and a `draw()`), added and drawn in `createView()` in `view.ts`; anything tests need goes in `ViewStats` |
 | How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
-| How presents and delivered homes look (parachute, trail, glow) | `src/render/presents.ts`; the landing marker in `src/render/marker.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `src/render/buildings.ts` |
+| How presents and delivered homes look (parachute, trail, glow) | `src/render/presents.ts`; the landing marker (the skylight: a spotlight and its cone) in `src/render/marker.ts`; a delivered home's colour (`DELIVERED_COLOUR`) in `src/render/cityBoxes.ts`, its glow (emissive) on `litBuildings` in `src/render/buildings.ts` |
 | How the city and the ground are drawn (boxes, outlines, roofs, terrain, street lines, how far) | `src/render/buildings.ts`, `src/render/ground.ts`; which boxes and `VIEW_CELLS` in `src/render/cityBoxes.ts`; the sky dome and stars in `src/render/sky.ts` |
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
@@ -328,8 +328,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-17 run: 485
-unit tests in 29 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-19 run: 485
+unit tests in 29 files, ~4 s; 67 e2e tests in 12 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -357,7 +357,7 @@ unit tests in 29 files, ~4 s; 64 e2e tests in 12 files, ~14 s locally; all green
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
-| `tests/e2e/levels.spec.ts` | 4 | level picker remembered, URL wins; marker on easy only; glow after a real delivery |
+| `tests/e2e/levels.spec.ts` | 7 | level picker remembered, URL wins; marker on easy only; the skylight's faint cone shows above the sleigh in level flight, nothing is drawn over the sleigh, and it lights a pool on the street with no dark cross (canvas pixels, easy vs. hard); glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, deliveries for fuel) |
 | `tests/e2e/restart.spec.ts` | 7 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels, and in two tabs (never lowered, shown live); NEW RUN and level change mid-run |
@@ -379,4 +379,4 @@ Grep for every value the changed constant feeds:
 `grep -rn "32.207\|27.793" tests` finds the climb ones.
 
 **Not covered by tests yet** (known gaps on the input path):
-- How presents and the marker look (parachute, trail, glow, cross), and how smoke and snow drift: checked by eye from screenshots, not by tests.
+- How presents and the marker look (parachute, trail, glow, the skylight's gold), and how smoke and snow drift: checked by eye from screenshots, not by tests. The skylight is pixel-checked (grey) only as added light: that its spotlight really lights the pool, beyond what the cone adds, is checked by eye.

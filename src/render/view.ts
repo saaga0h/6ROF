@@ -36,7 +36,7 @@ export interface ViewStats {
   roofs: number; // pointed roofs being drawn
   presents: number; // presents being drawn
   lit: number; // delivered homes glowing in view
-  marker: { x: number; y: number; z: number; delivers: boolean } | null; // landing marker, if shown
+  marker: { x: number; y: number; z: number; delivers: boolean; screen: { x: number; y: number } | null } | null; // landing marker, if shown, and its spot on the canvas in pixels (null: behind the camera)
   smoke: number; // chimney smoke plumes drawn
   flame: Flame; // the sleigh's exhaust flame: the engine heat (size 0 = none)
   canister: { x: number; y: number; z: number; beam: number } | null; // a fuel canister drawn, and how far its light column reaches above it
@@ -131,6 +131,13 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
     camera.lookAt(s.x + look.x * 20, s.y + 1 + look.y * 20, s.z + look.z * 20);
   }
 
+  // Where a point was on the canvas at the last render, in pixels from the top left.
+  function onScreen(p: THREE.Vector3): { x: number; y: number } | null {
+    const v = p.clone().project(camera);
+    if (v.z > 1) return null; // behind the camera
+    return { x: ((v.x + 1) / 2) * RENDER_WIDTH, y: ((1 - v.y) / 2) * RENDER_HEIGHT };
+  }
+
   return {
     stats() {
       let nearest: { x: number; z: number } | null = null;
@@ -147,7 +154,7 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         smoke: smoke.plumes(),
         flame: sleigh.flame(),
         canister: canister.shown(),
-        marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers } : null,
+        marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers, screen: onScreen(marker.object.position) } : null,
       };
     },
     render(s, controls, dt, cannon, landing, air = { x: 0, z: 0 }, fuelDrop = null) {
