@@ -13,7 +13,7 @@ npm run test:all                  # typecheck + unit + e2e
 ```
 
 **Controls:** mouse aims the nose (Descent-style, pointer lock) · A D slide sideways · S or Shift boost · Space fire a present ·
-↑ ↓ lift · ← → turn · wheel = mouse sensitivity · Esc pause (switching tab or window pauses too). The sleigh always flies forward.
+↑ ↓ lift · ← → turn · wheel = mouse sensitivity · M sound on/off · Esc pause (switching tab or window pauses too). The sleigh always flies forward.
 If the browser refuses pointer lock, the mouse works as a joystick: cursor offset from the centre sets the turn rate.
 The top-right HUD shows the keys the browser actually received (useful for spotting keyboard ghosting).
 
@@ -50,6 +50,8 @@ The top-right HUD shows the keys the browser actually received (useful for spott
 **Levels** (Day 7, round 2): pick EASY, HARD or OLD SCHOOL on the start or pause screen (remembered; `?level=easy|hard|oldschool` overrides). Levels change the helpers (and old school adds wind, below): on **easy** a headlight on the sleigh shines on where a present fired now would land (about 80 m ahead in level flight), gold if it would deliver and grey if it would miss, and the home it would deliver to gets a soft gold highlight with a slow pulse (nothing on a miss). Delivered homes glow steady amber. Hard (the default) and old school have no marker. Delivered homes glow on every level.
 
 **Wind** (Day 7, round 3): old school only, so it's harder than hard. A base wind of 1–5 m/s wanders slowly (±45°), and every 12 s a gust of 3–10 m/s blows for 2–4 s. Presents drift with the air under their parachute (a steady 3 m/s moves one ~12 m from a 30 m drop); the arc before it isn't pushed, so a dive that lands before the parachute opens beats the wind (on purpose: diving is the old school skill). The sleigh ignores the base wind, but a gust over 6 m/s pushes it by the excess. There is no gauge: the snow and the chimney smoke (on every level, straight up in calm air) show which way it blows.
+
+**Sound** (Day 14): short Christmas sound effects, all generated in code, with a soft reverb like a snowy night: a delivery jingles sleigh bells, longer and higher up the streak; a miss lands with a snowy "flump"; a parachute opens with a "fwump"; a crash thumps, crunches and rattles the bells; a fuel canister whistles down like a cartoon bomb and goes "glug" when caught; a stalling engine coughs to a stop. M mutes (remembered; the keys line shows ♪ OFF).
 
 **The cold engine** (Day 11, replacing Day 10's heavy snow): how a run ends. Boost is a rocket engine: it warms the engine and burns fuel (a full tank is 40 s of boost, shown as FUEL under the score). Cruising saves fuel but cools the engine, faster high up in the cold sky than low among the buildings. A cold-ish engine sputters: it climbs weakly and drifts down. A cold one stalls and the sleigh glides gently down; boost brings it back to life while there's fuel. A crash leaks fuel (Day 12): it drips out while you're stunned, so a harder hit costs more (about 7 at cruise, 12 at full speed; a bounce costs nothing), and the feed notes it ("Fuel leak −8") while people on the street notice the puddle. A stalled sleigh down on the street is the end of the run (DOWN IN THE SNOW). Never boosting it's over in about 2 minutes; boosting when needed, and flying low, stretches it to about 4. There is no heat gauge: the exhaust flame shows it, big and orange when warm, violet then small and blue as it cools, flickering when it sputters, gone when it stalls.
 

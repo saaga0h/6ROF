@@ -12,6 +12,8 @@ import { feedHtml, newsOf, updateFeed, type FeedEntry } from './render/feed';
 import { bannerText, bestText, flightText, fuelText, keysText, scoreText } from './render/hud';
 import { blendPresents, blendSleigh } from './render/blend';
 import { load, save } from './storage';
+import { cuesOf, type Cue } from './render/sound';
+import { createPlayer } from './audio';
 import { CALM, airOf, windAt, type Wind } from './sim/wind';
 
 const params = new URLSearchParams(location.search);
@@ -61,6 +63,20 @@ let lastMouseMove = -Infinity; // for the HUD's mouse-activity dot
 const SENS_KEY = 'sleigh-descent.sensitivity';
 let sensitivity = 1.5;
 sensitivity = Number(load(SENS_KEY)) || sensitivity;
+
+// ---- sound ----
+// Short retro sounds (src/render/sound.ts), on to begin with; M mutes,
+// remembered. ?test stays silent, but still lists what it would play.
+const SOUND_KEY = '6rof.sound';
+let muted = load(SOUND_KEY) === 'off';
+const player = testMode ? null : createPlayer();
+const played: Cue[] = []; // since the page loaded, for the test hook (the latest 500)
+function play(cue: Cue) {
+  if (muted) return;
+  played.push(cue);
+  if (played.length > 500) played.shift();
+  player?.play(cue);
+}
 
 // ---- difficulty ----
 // A level is a set of helpers (src/sim/levels.ts). ?level= wins, then the
@@ -184,6 +200,11 @@ document.addEventListener('pointerlockchange', () => {
 // ---- input events ----
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') return pause();
+  if (e.code === 'KeyM') {
+    muted = !muted;
+    save(SOUND_KEY, muted ? 'off' : 'on');
+    return draw(1, 0); // the keys line shows it at once, even paused
+  }
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
   if (run.over) return; // the end screen: only FLY AGAIN goes on
@@ -232,6 +253,7 @@ function tick() {
   if (mouseMode() === 'stick') run = { ...run, sleigh: stickAim(run.sleigh, stickX, stickY, TICK * sensitivity) };
   run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM);
   feed = updateFeed(feed, run.time, newsOf(prev, run));
+  for (const cue of cuesOf({ sleigh: prev, presents: prevPresents }, run)) play(cue);
   updateMarker();
   if (run.over) endRun();
 }
@@ -251,7 +273,7 @@ function draw(t: number, dt: number) {
   fuelHud.textContent = fuelText(sleigh.fuel);
   drawFeed();
   const mouse = { live: performance.now() - lastMouseMove < 150, mode: mouseMode(), sensitivity };
-  keysHud.textContent = keysText(held, mouse);
+  keysHud.textContent = keysText(held, mouse, muted);
   screen.classList.toggle('stick', running && mouseMode() === 'stick');
   const crashed = bannerText(sleigh);
   banner.hidden = crashed === null;
@@ -294,6 +316,7 @@ declare global {
       over(): boolean; // the engine stalled and the sleigh is down: the run ended
       canister(): Canister | null; // a fuel canister in the air (a copy)
       drop(): void; // ?test only: drop a canister now, as reaching ×3 would
+      sounds(): Cue[]; // the sound cues played since the page loaded (none while muted)
     };
   }
 }
@@ -312,7 +335,9 @@ window.__game = {
     const drops = run.drops + 1;
     run = { ...run, canister: dropCanister(run.sleigh, city, drops), drops, canisterNews: 'drop' };
     feed = updateFeed(feed, run.time, { canister: 'drop' });
+    play({ kind: 'drop' });
   },
+  sounds: () => played.map((c) => ({ ...c })),
   cannon: () => ({ ...run.cannon, presents: run.cannon.presents.map((p) => ({ ...p })), delivered: [...run.cannon.delivered] }),
   advance(ticks) {
     if (!testMode) throw new Error('advance() needs ?test in the URL');

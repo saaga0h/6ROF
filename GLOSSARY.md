@@ -120,6 +120,18 @@ The **best score** is the highest final score of a run, kept per level.
 - Not: game, round, session, restart (as a noun).
 - The falling flakes in the view are just **snow**: weather, no rule.
 
+**Sound**: short Christmas foley sound effects, generated in code (no
+recordings), with a soft reverb like a snowy night. Each moment that makes a
+sound is a **sound cue**: a **delivery** jingles sleigh bells, longer and
+higher with each streak step (×1 … ×5); a **miss** lands with a snowy "flump";
+a present's parachute opens with a "fwump"; a **crash** thumps, crunches and
+rattles the bells; a fuel canister dropping whistles down like a cartoon bomb,
+catching it goes "glug" up; the engine stalling coughs to a stop. A home that
+already has its present (again) makes none. **M** mutes and unmutes
+(remembered); sound is on to begin with.
+- In code: `Cue`, `cuesOf()`, `recipe()` (its `Voice`s) and `REVERB` in `src/render/sound.ts` (what to play, as data); playing it in `src/audio.ts`.
+- Not: SFX, music, audio clip.
+
 **Tick**: one step of the game rules, exactly 1/60 s. Only ticks move the sleigh.
 A **frame** is one picture drawn in the game window, once per screen refresh.
 Drawing never changes the game.

@@ -61,6 +61,10 @@ describe('the keys line', () => {
   it('nothing held: a dot; keys that aren\'t the game\'s don\'t show', () => {
     expect(keysText(new Set(['KeyQ']), { live: false, mode: 'stick', sensitivity: 1 })).toBe('·  MOUSE ○ STICK ×1.0');
   });
+  it('muted (M, Day 14): ♪ OFF at the end; with sound on, nothing more', () => {
+    expect(keysText(new Set(), { live: false, mode: 'stick', sensitivity: 1 }, true)).toBe('·  MOUSE ○ STICK ×1.0  ♪ OFF');
+    expect(keysText(new Set(), { live: false, mode: 'stick', sensitivity: 1 }, false)).toBe('·  MOUSE ○ STICK ×1.0');
+  });
 });
 
 describe('the banner', () => {

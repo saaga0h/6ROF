@@ -47,9 +47,9 @@ export interface MouseState {
 // keyboard didn't send it (ghosting), not a game bug. The dot lights while
 // mouse movement arrives: if it goes dark while you move and hold a key, the
 // OS is blocking the touchpad while typing.
-export function keysText(held: ReadonlySet<string>, mouse: MouseState): string {
+export function keysText(held: ReadonlySet<string>, mouse: MouseState, muted = false): string {
   const keys = KEY_LABELS.filter(([code]) => held.has(code)).map(([, label]) => label).join(' ');
-  return `${keys || '·'}  MOUSE ${mouse.live ? '●' : '○'} ${mouse.mode === 'delta' ? 'LOCK' : 'STICK'} ×${mouse.sensitivity.toFixed(1)}`;
+  return `${keys || '·'}  MOUSE ${mouse.live ? '●' : '○'} ${mouse.mode === 'delta' ? 'LOCK' : 'STICK'} ×${mouse.sensitivity.toFixed(1)}${muted ? '  ♪ OFF' : ''}`;
 }
 
 // "CRASHED! 2.3" (the stun left) while crashed, else none.

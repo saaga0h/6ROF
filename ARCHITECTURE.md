@@ -10,7 +10,7 @@ Three layers, and data only flows one way:
 | Layer | Where | Job |
 |---|---|---|
 | Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them and ends the run when the engine has stalled and the sleigh is down; `newRun()` starts over. Engine heat and fuel (`src/sim/engine.ts`) are part of the `Sleigh` and change in `step()`. Every tuning number lives in `src/sim/config.ts`. |
-| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. It only wires: the HUD's text comes from `src/render/hud.ts`, the feed's from `feed.ts`, drawing between ticks from `render/blend.ts`, and what's kept in the browser goes through `src/storage.ts`. |
+| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. It only wires: the HUD's text comes from `src/render/hud.ts`, the feed's from `feed.ts`, drawing between ticks from `render/blend.ts`, what's kept in the browser goes through `src/storage.ts`, and sound cues from `render/sound.ts` are played by `src/audio.ts`. |
 | View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon, marker, air, canister)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
 The sim never sees a key or a pixel: it only sees a `Controls` object (eight
@@ -43,7 +43,9 @@ flowchart LR
     MAIN --> HTML["HUD, feed, start / end screens<br/>(HTML over the canvas)"]
     HUD["src/render/hud.ts<br/>HUD text"] -.-> MAIN
     BL["src/render/blend.ts<br/>between two ticks"] -.-> MAIN
-    ST["src/storage.ts<br/>best, level, sensitivity"] -.-> MAIN
+    ST["src/storage.ts<br/>best, level, sensitivity, mute"] -.-> MAIN
+    MAIN -->|"each tick: cuesOf(before, run)"| SND["src/render/sound.ts<br/>sound cues + recipes (data)"]
+    SND -.->|"cues, unless muted"| AU["src/audio.ts<br/>Web Audio: FM bells, noise, reverb"]
 ```
 
 ## From input to movement, in time order
@@ -238,6 +240,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Pause | `src/main.ts` (`pause()`, `start()`) |
 | HUD text (score, best, fuel, ALT / HDG / SPD, the keys line, CRASHED!) | `src/render/hud.ts`; put on the page in `draw()` in `src/main.ts` |
 | Drawing smoothly between ticks | `blendSleigh()`, `blendPresents()` in `src/render/blend.ts` |
+| Sound: which moments make one, what each sounds like, mute | `cuesOf()` and `recipe()` in `src/render/sound.ts`; playing (Web Audio, started at the first cue; FM bells, filtered noise, vibrato, one reverb) in `src/audio.ts`, where `createMixer()` also plays into an offline context to listen without the game; M, the remembered mute and `play()` in `src/main.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
 nothing in `src/render/` needs to change for the sleigh to move differently.
@@ -328,8 +331,8 @@ npm run test:e2e                           # e2e (Playwright); builds + serves f
 npm run test:all                           # typecheck + unit + e2e — what CI runs
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-19 run: 490
-unit tests in 30 files, ~4 s; 68 e2e tests in 12 files, ~14 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-19 run: 507
+unit tests in 31 files, ~4 s; 70 e2e tests in 13 files, ~14 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -343,7 +346,8 @@ unit tests in 30 files, ~4 s; 68 e2e tests in 12 files, ~14 s locally; all green
 | `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
 | `tests/unit/feed.test.ts` | 40 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments; a tick's news read off the run (`newsOf`), the list's HTML (`feedHtml`) |
-| `tests/unit/hud.test.ts` | 10 | SCORE / BEST / FUEL text; ALT / HDG / SPD (compass points, height above a hill, 0 while crashed); the keys line; CRASHED! |
+| `tests/unit/hud.test.ts` | 11 | SCORE / BEST / FUEL text; ALT / HDG / SPD (compass points, height above a hill, 0 while crashed); the keys line (♪ OFF when muted); CRASHED! |
+| `tests/unit/sound.test.ts` | 16 | which moments make a sound (deliveries by streak step, miss, parachute, crash, canister, stall) and what each sounds like (short, never loud even layered; sleigh bells growing up the streak, a low flump, a rising fwump, thump + crunch + bells, a falling whistle, rising bubbles, slowing putts; the reverb) |
 | `tests/unit/blend.test.ts` | 7 | drawing between ticks: halfway, the heading the short way, exactly the latest at t ≥ 1, no blend across a crash or a jump; presents by id |
 | `tests/unit/storage.test.ts` | 3 | the browser's storage: save and load; blocked or missing storage never throws |
 | `tests/unit/comments.test.ts` | 21 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles; engine lines say boost, empty-tank lines point at fuel drops; the street on a fuel leak (1–2, about the leak, trickling in) |
@@ -358,6 +362,7 @@ unit tests in 30 files, ~4 s; 68 e2e tests in 12 files, ~14 s locally; all green
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
+| `tests/e2e/sound.spec.ts` | 2 | a real delivery asks for a "pff" then its chime; M mutes, shown and remembered (`__game.sounds()`: nothing is listened to) |
 | `tests/e2e/levels.spec.ts` | 8 | level picker remembered, URL wins; marker on easy only; the headlight draws nothing over the sleigh and lights a pool on the street with no dark cross (canvas pixels, easy vs. hard); the home in sight glows and pulses on easy, never on hard; glow after a real delivery |
 | `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
 | `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, deliveries for fuel) |
@@ -380,4 +385,5 @@ Grep for every value the changed constant feeds:
 `grep -rn "32.207\|27.793" tests` finds the climb ones.
 
 **Not covered by tests yet** (known gaps on the input path):
+- How the sounds really sound, and that Web Audio plays them (`src/audio.ts`; `?test` is silent): checked by ear, from WAVs rendered offline with `createMixer()`.
 - How presents and the marker look (parachute, trail, glow, the headlight's gold, the home in sight's highlight), and how smoke and snow drift: checked by eye from screenshots, not by tests. The headlight is pixel-checked (grey) only as added light; the home in sight through `ViewStats` (which home, how strongly it glows), since it is often behind a nearer building.
