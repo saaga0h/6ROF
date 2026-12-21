@@ -140,3 +140,18 @@ Drawing never changes the game.
 - E2e tests hold keys with `holdTicks(page, keys, ticks)`.
 - The unit `hold(sleigh, controls, seconds)` steps once per tick (60 per second unless a test passes another `hz`, to show the result doesn't depend on the rate).
 - "Frame" also means a building's own coordinate frame, used for turned buildings (`collide.ts`, `city.ts`, `oldtown.ts`, `render/buildings.ts`). That meaning is unrelated.
+
+**Bot**: a player made of code (Day 15). It plays whole runs on the rules
+alone, with no browser, only picking controls each tick like a player at the
+keyboard. It aims with the exact landing prediction (what easy's headlight
+shows) on every level, goes for fuel canisters and boosts when the engine gets
+cold. The **balance report** (`npm run balance`) is the bot's runs on a few
+cities, printed for tuning the difficulty: it checks nothing.
+- In code: `playRun()` and `BotRun` in `src/bot/bot.ts`; the report in `tests/balance/`.
+- Not: AI, autopilot (that would sound like a game feature), agent (that's the AI coding assistant).
+
+**Journey test**: one e2e test that plays the game the way a person does, start to
+finish: open it, fly, deliver a present, the run ends, FLY AGAIN. The parts have
+their own tests; this one checks they work together.
+- In code: `tests/e2e/journey.spec.ts`.
+- Not: smoke test, integration test (too vague here).

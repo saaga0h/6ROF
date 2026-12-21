@@ -10,6 +10,7 @@ npm install
 npx playwright install chromium   # once, for e2e
 npm run dev                       # play: http://localhost:5173  (?seed=42 for another city)
 npm run test:all                  # typecheck + unit + e2e
+npm run balance                   # the bot plays whole runs, prints how they went
 ```
 
 **Controls:** mouse aims the nose (Descent-style, pointer lock) · A D slide sideways · S or Shift boost · Space fire a present ·
@@ -81,6 +82,13 @@ The top-right HUD shows the keys the browser actually received (useful for spott
   key presses. `?test` freezes the game clock and `window.__game.advance(n)` runs
   exactly `n` ticks, so tests are exact and have no sleeps. Includes a
   "does it actually draw something" check and a determinism (replay) check.
+- **Journey (`tests/e2e/journey.spec.ts`):** one test that plays like a person,
+  start to finish: open the game, fly, deliver a present, let the run end, FLY AGAIN.
+- **Bot (`src/bot/`, `tests/unit/bot.test.ts`):** a player made of code plays
+  whole runs on the rules alone, in seconds. It aims with the exact landing
+  prediction, catches fuel canisters and keeps the engine warm.
+  `npm run balance` prints its runs on a few cities (score, deliveries, run
+  length, canisters) for tuning the difficulty.
 
 Proving the tests can fail: break a rule on purpose (swap climb/dive, remove the
 ceiling, disable collision…), and at least one test must go red.

@@ -240,6 +240,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Pause | `src/main.ts` (`pause()`, `start()`) |
 | HUD text (score, best, fuel, ALT / HDG / SPD, the keys line, CRASHED!) | `src/render/hud.ts`; put on the page in `draw()` in `src/main.ts` |
 | Drawing smoothly between ticks | `blendSleigh()`, `blendPresents()` in `src/render/blend.ts` |
+| How the bot plays (cruising height, when it turns, boosting, chasing canisters, looking ahead); which cities and levels the balance report plays | `createBot()` in `src/bot/bot.ts` (its numbers at the top); `SEEDS`, `LEVELS` in `tests/balance/balance.test.ts` |
 | Sound: which moments make one, what each sounds like, mute | `cuesOf()` and `recipe()` in `src/render/sound.ts`; playing (Web Audio, started at the first cue; FM bells, filtered noise, vibrato, one reverb) in `src/audio.ts`, where `createMixer()` also plays into an offline context to listen without the game; M, the remembered mute and `play()` in `src/main.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
@@ -264,6 +265,29 @@ The tuning knobs in `src/sim/config.ts`, and the traps:
 
 A rule that depends on *combinations* (e.g. "turn tighter only while ↑ is
 held") is not a number: it is new logic in `fly()` plus new tests.
+
+## How the bot plays
+
+The bot (`src/bot/bot.ts`) is a player made of code, used only by its tests
+and the balance report. It plays like a person at the keyboard, but without
+the browser: each tick it picks `Controls`, and the run steps by the game's
+own `stepRun()`, so it can't break a rule. A whole run takes ~12 s.
+
+```mermaid
+sequenceDiagram
+    participant P as playRun(seed, level)
+    participant B as the bot
+    participant R as stepRun (the rules)
+    loop every tick, until the run ends or the 15 min limit
+        P->>B: controls(run, wind)
+        B->>B: steer: cruise diagonally high up, or chase a canister; boost if cold
+        B->>B: look 1 s ahead with step(): would it hit something? climb / turn away
+        B->>B: predictLanding (every 3rd tick): a new home? fire one press
+        B-->>P: Controls
+        P->>R: stepRun(run, Controls)
+        R-->>P: next run (count shots, deliveries, misses, crashes, catches)
+    end
+```
 
 ## How the movement tests reach the rules
 
@@ -329,10 +353,11 @@ npx vitest run tests/unit/flight.test.ts   # one file
 npx playwright install chromium            # once, for e2e
 npm run test:e2e                           # e2e (Playwright); builds + serves fresh on :4174
 npm run test:all                           # typecheck + unit + e2e — what CI runs
+npm run balance                            # the bot plays whole runs and prints how they went (~2 min; checks nothing)
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-19 run: 507
-unit tests in 31 files, ~4 s; 70 e2e tests in 13 files, ~14 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-21 run: 513
+unit tests in 32 files, ~45 s, nearly all of it the bot playing whole runs; 71 e2e tests in 14 files, ~18 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -357,6 +382,7 @@ unit tests in 31 files, ~4 s; 70 e2e tests in 13 files, ~14 s locally; all green
 | `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 11 | what the view draws, incl. delivered homes lit (2), each building's home |
+| `tests/unit/bot.test.ts` | 6 | the bot plays whole runs: every shot delivers on easy and hard (10+ homes, a canister caught, ≤ 2 crashes), old school still scores; ends or hits the 15 min limit and says which; easy = hard; same seed, same run |
 | `tests/unit/home-in-sight.test.ts` | 3 | the home in sight's pulse: every 1.6 s, 0.12–0.3 gold light, smooth |
 | `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
@@ -369,6 +395,7 @@ unit tests in 31 files, ~4 s; 70 e2e tests in 13 files, ~14 s locally; all green
 | `tests/e2e/restart.spec.ts` | 7 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels, and in two tabs (never lowered, shown live); NEW RUN and level change mid-run |
 | `tests/e2e/engine.spec.ts` | 4 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled; a sputtering engine gets viewers' comments; a crash leaks fuel: FUEL counts down while stunned, the feed line, the street's comments |
 | `tests/e2e/canister.spec.ts` | 2 | a drop (via `__game.drop()`, ?test only): feed line, canister and light column drawn; caught with real keys (+30 FUEL, warm), or lost |
+| `tests/e2e/journey.spec.ts` | 1 | a player's whole run with real keys: open, climb / turn / boost, deliver a present to the home in sight (score, feed, jingle), the run ends (end screen, NEW BEST!, frozen), FLY AGAIN gives a fresh run whose feed never shows the old run's lines |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 
 When you change a movement rule: work out the new expected numbers on paper
@@ -385,5 +412,6 @@ Grep for every value the changed constant feeds:
 `grep -rn "32.207\|27.793" tests` finds the climb ones.
 
 **Not covered by tests yet** (known gaps on the input path):
+- How a *person* plays: the bot aims perfectly (it knows where a present will land on every level), so its runs are the best case, not a typical one, and easy and hard look the same to it.
 - How the sounds really sound, and that Web Audio plays them (`src/audio.ts`; `?test` is silent): checked by ear, from WAVs rendered offline with `createMixer()`.
 - How presents and the marker look (parachute, trail, glow, the headlight's gold, the home in sight's highlight), and how smoke and snow drift: checked by eye from screenshots, not by tests. The headlight is pixel-checked (grey) only as added light; the home in sight through `ViewStats` (which home, how strongly it glows), since it is often behind a nearer building.
