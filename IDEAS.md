@@ -53,6 +53,29 @@
 - ~~Pointed roofs~~ — done for old-town townhouses (30° gables); modern districts stay flat.
 - Old towns are a bit sparse (~5–6 houses per block, ~88 per superblock); denser rows would feel more medieval.
 
+## A bot that learns to play
+Today's bot (`src/bot/bot.ts`, Day 15) is told how to play: cruise high,
+fire on a predicted delivery, chase canisters. The idea: let one work it out
+itself, like the Trackmania bots trained by reinforcement learning, and see
+if and when it beats the game. The user suspects old school is still too easy
+for a good player, even though today's bot scores ~400 there (it fires from
+~66 m, so the wind carries its presents for ~12 s under the parachute; fired
+from under ~11 m above a rooftop, a present lands before its parachute opens
+and the wind can't touch it).
+- **#2 Neuroevolution:** a small neural network, inputs what a player sees
+  (height, heat, fuel, wind, where a present would land, where the canister
+  is), outputs the keys; evolve its weights over many runs (plain TypeScript,
+  worker threads). Early bots crash and score below 0, so the reward likely
+  needs staging (stay alive, then deliver, then score).
+- **#3 Deep RL (PPO or similar):** the classic route; needs a Python ML stack
+  (through the proxies) and a bridge to the TypeScript sim (port it, or run
+  it over IPC), plus long training. The training itself is worth watching.
+- Either way the sim helps: pure, deterministic, ~40× real time per core with
+  today's bot (faster without its look-ahead), and `playRun()` / the balance
+  report already measure a run. A smaller first step: let the bot evolve
+  only its own settings (cruise height, boost thresholds…) and see if it
+  finds "fly low on old school" unprompted.
+
 ## Open technical notes
 - Residential areas look washed out from above: houses (≤14 m) sit in the thickest ground mist. Maybe thinner mist there.
 - The GPU copy of the fog rule has no test of its own yet (proposed: a white
