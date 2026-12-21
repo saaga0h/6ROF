@@ -357,7 +357,7 @@ npm run balance                            # the bot plays whole runs and prints
 ```
 
 **Tests that guard sleigh movement and presents** (counts from the 2026-12-21 run: 513
-unit tests in 32 files, ~45 s, nearly all of it the bot playing whole runs; 72 e2e tests in 14 files, ~18 s locally; all green):
+unit tests in 35 files, ~16 s, most of it the bot playing a whole run per level, side by side; 72 e2e tests in 14 files, ~18 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -382,7 +382,8 @@ unit tests in 32 files, ~45 s, nearly all of it the bot playing whole runs; 72 e
 | `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
 | `tests/unit/city-boxes.test.ts` | 11 | what the view draws, incl. delivered homes lit (2), each building's home |
-| `tests/unit/bot.test.ts` | 6 | the bot plays whole runs: every shot delivers on easy and hard (10+ homes, a canister caught, ≤ 2 crashes), old school still scores; ends or hits the 15 min limit and says which; easy = hard; same seed, same run |
+| `tests/unit/bot-easy.test.ts`, `bot-hard.test.ts`, `bot-oldschool.test.ts` | 1 + 1 + 1 | a whole run per level, each in its own file so they play side by side (checks in `bot-checks.ts`): every shot delivers on easy and hard (10+ homes, a canister caught, ≤ 2 crashes), old school still scores; it ends or hits the limit |
+| `tests/unit/bot.test.ts` | 3 | the bot's spec, on short runs: the 15 min limit and a run stopped by it; easy = hard (2 min); same seed, same run |
 | `tests/unit/home-in-sight.test.ts` | 3 | the home in sight's pulse: every 1.6 s, 0.12–0.3 gold light, smooth |
 | `tests/e2e/flight.spec.ts` | 20 | real keys + mouse → movement and HUD in the browser; the first mouse event after each click to fly (pointer lock) moves nothing |
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |

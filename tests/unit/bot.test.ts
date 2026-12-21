@@ -18,52 +18,25 @@
 // - Easy and hard play by the same rules and the bot sees the same on both,
 //   so they come out the same.
 // - Same seed, same level: the same run.
+// A whole run takes ~12 s, so each level's is in its own file
+// (bot-easy/-hard/-oldschool.test.ts), and Vitest plays them side by side;
+// here only short runs.
 import { describe, expect, it } from 'vitest';
-import { LIMIT, playRun, type BotRun } from '../../src/bot/bot';
-import type { Level } from '../../src/sim/levels';
+import { LIMIT, playRun } from '../../src/bot/bot';
+import { SEED, SLOW } from './bot-checks';
 
-const SEED = 1225;
-const runs = new Map<Level, BotRun>();
-const played = (level: Level) => runs.get(level) ?? runs.set(level, playRun(SEED, level)).get(level)!;
-const SLOW = 180_000; // a whole run is up to 54 000 ticks
-
-describe('the bot plays whole runs', () => {
-  for (const level of ['easy', 'hard'] as const) {
-    it(`${level}: every shot delivers; 10 homes or more, a canister caught, at most 2 crashes`, () => {
-      const r = played(level);
-      expect(r.level).toBe(level);
-      expect(r.shots, 'every shot delivers').toBe(r.deliveries);
-      expect(r.misses).toBe(0);
-      expect(r.deliveries).toBeGreaterThanOrEqual(10);
-      expect(r.score).toBeGreaterThan(0);
-      expect(r.drops, 'a streak of 3 drops a canister').toBeGreaterThanOrEqual(1);
-      expect(r.catches, 'and it goes for it').toBeGreaterThanOrEqual(1);
-      expect(r.crashes).toBeLessThanOrEqual(2);
-    }, SLOW);
-  }
-
-  it('old school: the wind throws some shots off, but it still delivers and scores', () => {
-    const r = played('oldschool');
-    expect(r.deliveries).toBeGreaterThanOrEqual(3);
-    expect(r.score).toBeGreaterThan(0);
-    expect(r.shots).toBeGreaterThanOrEqual(r.deliveries + r.misses);
-  }, SLOW);
-
-  it('a run ends (the engine stalled, the sleigh down) or hits the limit, and says which', () => {
+describe('the bot, on short runs', () => {
+  it('the limit is 15 minutes of game time; a run stopped by it says so', () => {
     expect(LIMIT).toBe(15 * 60);
-    for (const level of ['easy', 'hard', 'oldschool'] as const) {
-      const r = played(level);
-      if (r.ended === 'limit') expect(r.seconds, level).toBeCloseTo(LIMIT, 1);
-      else expect(r.seconds, level).toBeLessThan(LIMIT);
-      expect(r.seconds, level).toBeGreaterThan(60);
-    }
     const short = playRun(SEED, 'hard', 20);
     expect(short.ended).toBe('limit');
     expect(short.seconds).toBeCloseTo(20, 1);
   }, SLOW);
 
   it('easy and hard come out the same (same rules, the bot sees the same)', () => {
-    expect({ ...played('easy'), level: 'hard' }).toEqual(played('hard'));
+    const [easy, hard] = [playRun(SEED, 'easy', 120), playRun(SEED, 'hard', 120)];
+    expect(hard.deliveries, 'precondition: it played').toBeGreaterThan(0);
+    expect({ ...easy, level: 'hard' }).toEqual(hard);
   }, SLOW);
 
   it('same seed, same level: the same run', () => {
