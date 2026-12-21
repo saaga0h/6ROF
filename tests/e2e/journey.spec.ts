@@ -94,6 +94,11 @@ test('a player\'s journey: open, fly, deliver a present, the run ends, FLY AGAIN
   // Restart.
   const oldRun = ticks;
   await page.locator('#again').click();
+  // Without pointer lock (as here) the cursor is a joystick, and it was left on
+  // the button, below the middle: put it back in the middle like a player
+  // would, or the new run steers (on CI it once flew into a wall).
+  const game = (await page.locator('#screen').boundingBox())!;
+  await page.mouse.move(game.x + game.width / 2, game.y + game.height / 2);
   await expect(page.locator('#over')).toBeHidden();
   await expect(page.locator('#score')).toHaveText('SCORE 0');
   await expect(page.locator('#fuel')).toHaveText('FUEL 100');
