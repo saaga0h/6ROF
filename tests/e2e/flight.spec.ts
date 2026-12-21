@@ -190,6 +190,27 @@ test('pointer-locked mouse: the first mouse event moves nothing, the next ones d
   expect(next.aimHeading).toBeCloseTo(-0.375, 2);
 });
 
+// Day 15 (found by the journey test on CI): FLY AGAIN takes the pointer lock
+// again, and Linux Chromium's first event after that can be the same bogus
+// jump. It pinned the aim (57° right, nose up) and flew the new run into a
+// wall. Every click to fly starts the lock afresh, so its first event is untrusted too.
+test('pointer-locked mouse: after FLY AGAIN, the first mouse event moves nothing either', async ({ page }) => {
+  await open(page, '&snow=0&level=hard&mouse=delta');
+  const move = (x: number, y: number, dx: number, dy: number) => page.evaluate(
+    ([x, y, dx, dy]) => window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, movementX: dx, movementY: dy })),
+    [x, y, dx, dy]);
+  await move(400, 300, 400, 300); // the page's first event: ignored
+  await move(401, 300, 1, 0); // a real one: the mouse is trusted now
+  for (let i = 0; i < 18 && !(await page.evaluate(() => window.__game.over())); i++) await page.evaluate(() => window.__game.advance(600));
+  expect(await page.evaluate(() => window.__game.over()), 'precondition: the run ended').toBe(true);
+  await page.locator('#again').click();
+  await move(640, 465, 640, 465); // the lock comes back: a bogus jump from the origin
+  const fresh = await page.evaluate(() => window.__game.state());
+  expect([fresh.aimHeading, fresh.aimPitch]).toEqual([0, 0]);
+  await move(740, 465, 100, 0); // a real 100 px move right, ×1.5
+  expect((await page.evaluate(() => window.__game.state())).aimHeading).toBeCloseTo(-0.375, 2);
+});
+
 test('joystick mouse (no pointer lock): cursor right of centre keeps turning right', async ({ page }) => {
   await open(page, '&mouse=stick');
   await holdTicks(page, ['ArrowUp'], 600); // above every rooftop (max 60 m): this tests steering, not the city layout

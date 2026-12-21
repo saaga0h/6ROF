@@ -357,7 +357,7 @@ npm run balance                            # the bot plays whole runs and prints
 ```
 
 **Tests that guard sleigh movement and presents** (counts from the 2026-12-21 run: 513
-unit tests in 32 files, ~45 s, nearly all of it the bot playing whole runs; 71 e2e tests in 14 files, ~18 s locally; all green):
+unit tests in 32 files, ~45 s, nearly all of it the bot playing whole runs; 72 e2e tests in 14 files, ~18 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -384,7 +384,7 @@ unit tests in 32 files, ~45 s, nearly all of it the bot playing whole runs; 71 e
 | `tests/unit/city-boxes.test.ts` | 11 | what the view draws, incl. delivered homes lit (2), each building's home |
 | `tests/unit/bot.test.ts` | 6 | the bot plays whole runs: every shot delivers on easy and hard (10+ homes, a canister caught, ≤ 2 crashes), old school still scores; ends or hits the 15 min limit and says which; easy = hard; same seed, same run |
 | `tests/unit/home-in-sight.test.ts` | 3 | the home in sight's pulse: every 1.6 s, 0.12–0.3 gold light, smooth |
-| `tests/e2e/flight.spec.ts` | 19 | real keys + mouse → movement and HUD in the browser |
+| `tests/e2e/flight.spec.ts` | 20 | real keys + mouse → movement and HUD in the browser; the first mouse event after each click to fly (pointer lock) moves nothing |
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |

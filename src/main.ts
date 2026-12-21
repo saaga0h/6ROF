@@ -137,6 +137,7 @@ function start() {
   levelsBox.hidden = true;
   newRunButton.hidden = true;
   window.focus();
+  firstMouseMove = true; // the pointer lock starts afresh: its first event is untrusted too
   if (forcedMouse) return;
   try {
     Promise.resolve(screen.requestPointerLock()).catch(() => {}); // refused: stick mode
@@ -219,6 +220,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { hel
 
 // The first mousemove has no previous position, so its movement is untrusted:
 // Linux Chromium reports the whole jump from (0,0), which would pin the aim.
+// The same can come after each click to fly (start()), when the pointer lock
+// comes back: start() sets this again.
 let firstMouseMove = true;
 window.addEventListener('mousemove', (e) => {
   const [dx, dy] = firstMouseMove ? [0, 0] : [e.movementX, e.movementY];
