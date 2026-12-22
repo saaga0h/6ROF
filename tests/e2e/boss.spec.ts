@@ -15,6 +15,10 @@
 //   line here: this run delivered nothing (that line's rule: hud.test.ts).
 import { expect, test, type Page } from '@playwright/test';
 
+// The chases play up to 40 s of game time, a few round trips every 6 ticks:
+// ~11 s here, over 30 s on CI's software rendering.
+test.setTimeout(90_000);
+
 async function open(page: Page, level: string) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
