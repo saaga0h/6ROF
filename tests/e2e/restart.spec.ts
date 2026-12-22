@@ -5,7 +5,8 @@
 // - FLY AGAIN starts a new run without reloading: score 0, no presents in the
 //   air, an empty feed, a fresh sleigh (warm, a full tank), flying again;
 // - the best score stays visible (under the score) across new runs and
-//   reloads, kept per level; there is none to show before a run has ended;
+//   reloads, kept per level; there is none to show before a run has ended
+//   (Day 16: drawn on the HUD canvas from #best, shown while it isn't hidden);
 // - the game open in two tabs (Day 12 bug): a run never lowers the best that
 //   another tab saved meanwhile, and a tab's BEST follows the other tab's
 //   new best right away, still flying (only for the level it's on);
@@ -79,19 +80,19 @@ test('FLY AGAIN: score 0, no presents, an empty feed, a fresh sleigh, flying aga
 
 test('the best score stays visible across new runs and reloads, per level', async ({ page }) => {
   await open(page);
-  await expect(page.locator('#best')).toBeHidden(); // no run has ended yet
+  await expect(page.locator('#best')).toHaveAttribute('hidden'); // no run has ended yet
   await flyUntilOver(page);
   const best = `BEST ${shown((await cannon(page)).score)}`;
   await expect(page.locator('#best')).toHaveText(best);
   await page.locator('#again').click();
-  await expect(page.locator('#best')).toBeVisible();
+  await expect(page.locator('#best')).not.toHaveAttribute('hidden');
   await expect(page.locator('#best')).toHaveText(best);
   await page.reload();
   await page.waitForFunction(() => window.__game !== undefined);
   await expect(page.locator('#best')).toHaveText(best);
   await page.goto('/?test&seed=1225&snow=0&level=easy');
   await page.waitForFunction(() => window.__game !== undefined);
-  await expect(page.locator('#best')).toBeHidden(); // easy has its own best: none yet
+  await expect(page.locator('#best')).toHaveAttribute('hidden'); // easy has its own best: none yet
 });
 
 // Two tabs share the browser's storage: two pages in one context. Tab B ends
@@ -129,7 +130,7 @@ test('two tabs: a new best in one shows in the other right away, still flying, o
   await flyWithoutFiring(b);
   await expect(a.locator('#best')).toHaveText('BEST 0');
   expect(await isOver(a), 'A still flying').toBe(false);
-  await expect(easy.locator('#best'), 'easy has its own best').toBeHidden();
+  await expect(easy.locator('#best'), 'easy has its own best').toHaveAttribute('hidden');
   expect(errors).toEqual([]);
 });
 

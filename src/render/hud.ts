@@ -1,6 +1,8 @@
-// The HUD's text: score, best, fuel, the flight line, the keys line and the
-// CRASHED! banner. Pure: main.ts puts it on the page.
-import { MAX_STREAK } from '../sim/config';
+// The HUD's text: score, best, fuel, the flight line, the keys line, the
+// CRASHED! banner and Karjupukki's line. Pure: main.ts puts it on the page.
+import type { Boss } from '../sim/boss';
+import { BOSS_TIME, HIRED_DELIVERIES, HIRED_RATE, MAX_STREAK } from '../sim/config';
+import type { RunRecord } from '../sim/run';
 import { groundAt, type City } from '../sim/city';
 import type { Sleigh } from '../sim/flight';
 
@@ -55,4 +57,22 @@ export function keysText(held: ReadonlySet<string>, mouse: MouseState, muted = f
 // "CRASHED! 2.3" (the stun left) while crashed, else none.
 export function bannerText(s: Sleigh): string | null {
   return s.crashed ? `CRASHED! ${s.stunLeft.toFixed(1)}` : null;
+}
+
+// Karjupukki: "KARJUPUKKI IN 5" while he's coming, "KARJUPUKKI 2/7 · 44 s"
+// (gifts, what it takes on the level, seconds left, rounded up) while he's here; else none.
+export function bossText(boss: Boss | null): string | null {
+  if (!boss) return null;
+  if (boss.arrivesIn > 0) return `KARJUPUKKI IN ${Math.ceil(boss.arrivesIn)}`;
+  return `KARJUPUKKI ${boss.gifts}/${boss.needs} · ${Math.ceil(BOSS_TIME - boss.age - 1e-9)} s`;
+}
+
+// The end screen's lines for a run that won Karjupukki over (else none): the
+// win, and for a near-perfect one (no crash at all, HIRED_DELIVERIES or more,
+// HIRED_RATE of the landed presents delivered) the job offer.
+export function wonText(won: boolean, record: RunRecord): { won: string; hired: string | null } | null {
+  if (!won) return null;
+  const landed = record.deliveries + record.misses + record.again;
+  const nearPerfect = record.crashes === 0 && record.deliveries >= HIRED_DELIVERIES && record.deliveries >= HIRED_RATE * landed;
+  return { won: 'KARJUPUKKI WON OVER!', hired: nearPerfect ? 'Congrats, you are hired! Your new address is Korvatunturi, 99999.' : null };
 }

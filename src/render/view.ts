@@ -6,11 +6,13 @@
 // `object` in the scene and a way to update it.
 import * as THREE from 'three';
 import { cellOf, type City } from '../sim/city';
+import type { Boss } from '../sim/boss';
 import type { Canister } from '../sim/canister';
 import { CELL } from '../sim/config';
 import type { Controls, Sleigh } from '../sim/flight';
 import type { Cannon, Landing } from '../sim/presents';
 import type { Air } from '../sim/wind';
+import { createBoss } from './boss';
 import { createBuildings } from './buildings';
 import { followCamera, type CameraAim } from './camera';
 import { createCanister } from './canister';
@@ -41,6 +43,8 @@ export interface ViewStats {
   smoke: number; // chimney smoke plumes drawn
   flame: Flame; // the sleigh's exhaust flame: the engine heat (size 0 = none)
   canister: { x: number; y: number; z: number; beam: number } | null; // a fuel canister drawn, and how far its light column reaches above it
+  boss: { x: number; y: number; z: number; inSight: boolean } | null; // Karjupukki drawn (once he's here), and whether he glows (easy: a present would reach him)
+  coal: number; // his lumps of coal drawn
 }
 
 export interface View {
@@ -49,7 +53,9 @@ export interface View {
   // the headlight shines on it, and the home it would deliver to glows.
   // air: how the air moves (wind, old school): snow and chimney smoke drift with it.
   // canister: a fuel canister in the air, drawn under its light column.
-  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air, canister?: Canister | null): void;
+  // boss: Karjupukki, drawn once he's here; bossInSight: he glows gold (easy);
+  // coaled: the homes he coaled, drawn sooty.
+  render(sleigh: Sleigh, controls: Controls, dt: number, cannon?: Cannon, marker?: Landing, air?: Air, canister?: Canister | null, boss?: Boss | null, bossInSight?: boolean, coaled?: readonly string[]): void;
   stats(): ViewStats; // what is being drawn (for tests)
 }
 
@@ -80,7 +86,8 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   const presents = createPresents();
   const canister = createCanister();
   const marker = createMarker();
-  scene.add(ground.object, buildings.object, smoke.object, sleigh.object, presents.object, canister.object, marker.object);
+  const karjupukki = createBoss();
+  scene.add(ground.object, buildings.object, smoke.object, sleigh.object, presents.object, canister.object, marker.object, karjupukki.object);
 
   // Sky: a dome that glows with mist at the horizon and darkens upward,
   // stars in front of it, both centred on the camera (infinitely far away).
@@ -112,11 +119,12 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
   let cam: CameraAim | undefined;
 
   // The city around block (cx, cz): rebuilt on entering another block, or when
-  // a new delivery lights its home (the ground only on another block).
-  function showCity(cx: number, cz: number, delivered: readonly string[]) {
-    const key = `${cx},${cz},${delivered.length}`;
+  // a new delivery lights its home or Karjupukki coals one (the ground only on
+  // another block).
+  function showCity(cx: number, cz: number, delivered: readonly string[], coaled: readonly string[]) {
+    const key = `${cx},${cz},${delivered.length},${coaled.length}`;
     if (key === shownCell) return;
-    const chimneys = buildings.rebuild(cx, cz, delivered);
+    const chimneys = buildings.rebuild(cx, cz, delivered, coaled);
     chimneySpots = chimneys.map((c) => ({ x: (c.minX + c.maxX) / 2, z: (c.minZ + c.maxZ) / 2 }));
     smoke.setChimneys(chimneys);
     if (!shownCell.startsWith(`${cx},${cz},`)) ground.rebuild(cx, cz);
@@ -158,16 +166,19 @@ export function createView(canvas: HTMLCanvasElement, city: City, options: ViewO
         canister: canister.shown(),
         marker: shownMarker ? { x: shownMarker.x, y: shownMarker.y, z: shownMarker.z, delivers: shownMarker.delivers, home: shownMarker.home ?? null, screen: onScreen(marker.object.position) } : null,
         homeInSight: buildings.homeInSight(),
+        boss: karjupukki.shown(),
+        coal: karjupukki.coal(),
       };
     },
-    render(s, controls, dt, cannon, landing, air = { x: 0, z: 0 }, fuelDrop = null) {
+    render(s, controls, dt, cannon, landing, air = { x: 0, z: 0 }, fuelDrop = null, boss = null, bossInSight = false, coaled = []) {
       lastSleigh = { x: s.x, z: s.z };
-      showCity(cellOf(s.x), cellOf(s.z), cannon?.delivered ?? []);
+      showCity(cellOf(s.x), cellOf(s.z), cannon?.delivered ?? [], coaled);
       buildings.showHome(landing?.home, dt);
       presents.draw(cannon?.presents ?? []);
       marker.draw(landing, s);
       smoke.draw(s, air, dt);
       canister.draw(fuelDrop, dt);
+      karjupukki.draw(boss, bossInSight, dt);
       sleigh.draw(s, controls, dt);
       follow(s, dt);
 

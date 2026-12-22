@@ -11,6 +11,11 @@
 // - the sleigh crashing (not a bounce): a crash;
 // - a fuel canister dropping: a whistle; caught: a "glug"; lost: nothing;
 // - the engine stalling: it coughs to a stop (not when it sputters or the tank runs dry);
+// - Karjupukki coaling a home of yours: a dull clunk (low noise and a low tone);
+// - Karjupukki (Day 16): announced: a boar's grunt and a horn; a gift: a
+//   bell's double ring; won over: a long jingle, more strikes than a ×5
+//   delivery, reaching higher; his arrival, his leaving and his coal: nothing
+//   of their own (a hit is a crash);
 // - otherwise nothing.
 // Spec, recipes (Day 14, round 2: Christmas foley, still generated in code;
 // round 1's plain blips sounded like the 1970s). Each cue plays voices: a
@@ -78,6 +83,15 @@ describe('sound cues', () => {
     expect(cuesOf({ ...before, sleigh: at({ heat: 0.3 }) }, after({ sleigh: at({ heat: 0.2 }) })), 'sputter').toEqual([]);
     expect(cuesOf({ ...before, sleigh: at({ fuel: 0.01 }) }, after({ sleigh: at({ fuel: 0 }) })), 'empty').toEqual([]);
   });
+  it('Karjupukki: announced, a gift, won over; his arrival, leaving and coal hitting: nothing of their own', () => {
+    expect(cuesOf(before, after({ bossNews: 'coming' }))).toEqual([{ kind: 'boss' }]);
+    expect(cuesOf(before, after({ bossNews: 'gift' }))).toEqual([{ kind: 'gift' }]);
+    expect(cuesOf(before, after({ bossNews: 'won' }))).toEqual([{ kind: 'won' }]);
+    for (const news of ['here', 'lost', 'hit'] as const) expect(cuesOf(before, after({ bossNews: news })), news).toEqual([]);
+  });
+  it('Karjupukki coaling a home: a clunk', () => {
+    expect(cuesOf(before, after({ coaling: { home: 'x', points: 10 } }))).toEqual([{ kind: 'coaled' }]);
+  });
   it('several in one tick: all of them, landings first', () => {
     const cues = cuesOf(before, after({ canisterNews: 'caught' }, { scored: [landing('rooftop', 2), landing('miss')] }));
     expect(cues).toEqual([{ kind: 'deliver', step: 2 }, { kind: 'miss' }, { kind: 'catch' }]);
@@ -87,6 +101,7 @@ describe('sound cues', () => {
 const ALL: Cue[] = [
   ...[1, 2, 3, 4, 5].map((step) => ({ kind: 'deliver', step }) as Cue),
   { kind: 'miss' }, { kind: 'chute' }, { kind: 'crash' }, { kind: 'drop' }, { kind: 'catch' }, { kind: 'stall' },
+  { kind: 'boss' }, { kind: 'gift' }, { kind: 'won' }, { kind: 'coaled' },
 ];
 const label = (c: Cue) => ('step' in c ? `${c.kind} ×${c.step}` : c.kind);
 const deliver = (step: number) => recipe({ kind: 'deliver', step });
@@ -158,6 +173,26 @@ describe('what each cue sounds like', () => {
       if (i > 1) expect(putts[i]!.at - putts[i - 1]!.at, 'gaps growing').toBeGreaterThan(putts[i - 1]!.at - putts[i - 2]!.at);
     }
     for (const p of putts) expect((p.to ?? p.from) <= p.from, 'never rising').toBe(true);
+  });
+  it('Karjupukki announced: a low grunt (noise under 600 Hz) and a horn (a tone under 150 Hz)', () => {
+    const boss = recipe({ kind: 'boss' });
+    expect(boss.some((v) => v.wave === 'noise' && v.filter === 'lowpass' && Math.max(v.from, v.to ?? 0) <= 600), 'grunt').toBe(true);
+    expect(tones(boss).some((v) => v.from <= 150), 'horn').toBe(true);
+  });
+  it('a home coaled: a dull clunk, low noise (under 500 Hz) and a low tone (under 120 Hz)', () => {
+    const clunk = recipe({ kind: 'coaled' });
+    expect(clunk.some((v) => v.wave === 'noise' && Math.max(v.from, v.to ?? 0) <= 500)).toBe(true);
+    expect(tones(clunk).some((v) => v.from <= 120)).toBe(true);
+    expect(bells(clunk), 'nothing bright').toEqual([]);
+  });
+  it('a gift for him: a bell ringing twice', () => {
+    expect(bells(recipe({ kind: 'gift' })).length).toBe(2);
+  });
+  it('won over: a long jingle, more strikes than a ×5 delivery, reaching higher', () => {
+    const won = bells(recipe({ kind: 'won' }));
+    expect(won.length).toBeGreaterThan(bells(deliver(5)).length);
+    expect(Math.max(...won.map((b) => b.from))).toBeGreaterThan(Math.max(...bells(deliver(5)).map((b) => b.from)));
+    for (const b of won) expect(offKey(b)).toBe(true);
   });
   it('one soft reverb, like a snowy night: a 1.5–3 s tail, mixed in at 0.15–0.35', () => {
     expect(REVERB.seconds).toBeGreaterThanOrEqual(1.5);

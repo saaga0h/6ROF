@@ -10,7 +10,7 @@ Three layers, and data only flows one way:
 | Layer | Where | Job |
 |---|---|---|
 | Rules (sim) | `src/sim/` | Pure TypeScript, no DOM, no three.js. `step(sleigh, controls, seconds, city)` returns the next `Sleigh` state; `stepPresents(cannon, sleigh, fire, seconds, city)` the next `Cannon` (presents in the air, homes delivered to). A `Run` (`src/sim/run.ts`) holds both plus the run's clock: `stepRun()` steps them and ends the run when the engine has stalled and the sleigh is down; `newRun()` starts over. Engine heat and fuel (`src/sim/engine.ts`) are part of the `Sleigh` and change in `step()`. Every tuning number lives in `src/sim/config.ts`. |
-| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. It only wires: the HUD's text comes from `src/render/hud.ts`, the feed's from `feed.ts`, drawing between ticks from `render/blend.ts`, what's kept in the browser goes through `src/storage.ts`, and sound cues from `render/sound.ts` are played by `src/audio.ts`. |
+| Wiring | `src/main.ts` | Browser events → `held` keys / mouse aim; fixed 60 Hz clock → `tick()` → `stepRun` (the sleigh, then its presents, then a fuel canister; the wind on old school); state → view + HUD; the end screen, FLY AGAIN / NEW RUN and the best score. Also the `window.__game` test hook. It only wires: the HUD's text comes from `src/render/hud.ts` (drawn on the HUD canvas: `hudLayout.ts`, `hudCanvas.ts`), the feed's from `feed.ts`, drawing between ticks from `render/blend.ts`, what's kept in the browser goes through `src/storage.ts`, and sound cues from `render/sound.ts` are played by `src/audio.ts`. |
 | View | `src/render/` | three.js. `view.render(sleigh, controls, dt, cannon, marker, air, canister)` reads the state and draws it; it never changes it. Look-only effects (banking, camera lag) live here. |
 
 The sim never sees a key or a pixel: it only sees a `Controls` object (eight
@@ -29,6 +29,7 @@ flowchart LR
     RUN -->|"step(sleigh, Controls)"| FL
     EN["src/sim/engine.ts<br/>heat, fuel, sputter, stall"] -.-> FL
     RUN -->|"streak reached ×3:<br/>dropCanister(), fall()"| CA["src/sim/canister.ts<br/>fuel canisters"]
+    RUN -->|"4th ×5 streak after 3 min,<br/>or back 90 s after flying off:<br/>summon(), stepBoss()"| BO["src/sim/boss.ts<br/>Karjupukki: his course,<br/>height, gifts, coal"]
     CFG["src/sim/config.ts<br/>all the numbers"] -.-> FL
     CO["src/sim/collide.ts<br/>building, roof and chimney shapes"] -.-> FL
     CO -.-> PR
@@ -40,8 +41,9 @@ flowchart LR
     LV["src/sim/levels.ts + wind.ts<br/>helpers per level, wind on old school"] -.-> MAIN
     MAIN -->|"each tick: updateFeed(feed, now,<br/>newsOf(prev, run))"| FEED["src/render/feed.ts + comments.ts<br/>the feed and its comments"]
     FEED -.->|"feedHtml(): the lines on screen"| MAIN
-    MAIN --> HTML["HUD, feed, start / end screens<br/>(HTML over the canvas)"]
+    MAIN --> HTML["feed, start / end screens<br/>(HTML over the canvas)"]
     HUD["src/render/hud.ts<br/>HUD text"] -.-> MAIN
+    MAIN -->|"each frame: hudLayout() → drawHud()"| HC["src/render/hudLayout.ts + hudCanvas.ts<br/>the HUD on its own canvas"]
     BL["src/render/blend.ts<br/>between two ticks"] -.-> MAIN
     ST["src/storage.ts<br/>best, level, sensitivity, mute"] -.-> MAIN
     MAIN -->|"each tick: cuesOf(before, run)"| SND["src/render/sound.ts<br/>sound cues + recipes (data)"]
@@ -187,7 +189,7 @@ points once, on the landing tick, adds them to `Cannon.score` and lists the
 step's landings in `Cannon.scored`. A present on a chimney top is removed at
 once (down the chimney). Autofire is known at firing time: Space was already
 held on the step before (`Cannon.firing`). `main.ts` feeds `scored` into the
-feed (`src/render/feed.ts`) on the game clock and draws `#score` / `#feed`.
+feed (`src/render/feed.ts`) on the game clock and draws the score (on the HUD canvas) and `#feed`.
 The streak lives in the cannon too (`Cannon.streak`): a new delivery adds one
 (up to `MAX_STREAK`) and scores × the streak; a miss, or the sleigh being
 crashed, resets it and reports the broken streak once in `Cannon.lostStreak`.
@@ -216,7 +218,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | How it moves (thrust, turning toward the aim, collisions, bounces, crash + recovery) | `src/sim/flight.ts` — `step()` → `substep()`: `fly()` (turning, speed, thrusters, engine, the move), then `underCeiling()`, `onGround()`, `offBuildings()`; `stunned()` while crashed; `impact()` (bounce or crash) and `recover()` |
 | The shape of buildings, pointed roofs and chimneys for collisions | `buildingContact()` in `src/sim/collide.ts` (shared by the sleigh, presents and canisters); `clamp`, `wrapAngle`, `Vec` in `src/sim/math.ts`; `groundAt()` in `src/sim/city.ts` |
 | Which key does what | `src/sim/input.ts` — `GAME_KEYS` and `controlsFromKeys()` |
-| Mouse feel (sensitivity, delta vs. stick) | `aim()` / `stickAim()` in `src/sim/flight.ts`; mode switching in `src/main.ts` |
+| Mouse feel (sensitivity, delta vs. stick) | `aim()` / `stickAim()` in `src/sim/flight.ts`; the wheel's `sensitivityAfter()` and the - + keys' `sensitivityAfterKey()` in `src/sim/input.ts` (its numbers `SENSITIVITY*`, `WHEEL_*` in `config.ts`); mode switching and the remembered value (`6rof.sensitivity`) in `src/main.ts` |
 | How it looks while moving (camera, banking) | `src/render/camera.ts` and `follow()` in `src/render/view.ts`; banking in `src/render/sleigh.ts` |
 | Adding something to draw | a new part in `src/render/` like `marker.ts` (an `object` for the scene and a `draw()`), added and drawn in `createView()` in `view.ts`; anything tests need goes in `ViewStats` |
 | How presents fly, land and deliver (cannon, parachute, what counts as a home) | `src/sim/presents.ts`, numbers in `config.ts` (`MUZZLE_SPEED`, `CHUTE_*`, `FIRE_INTERVAL`, `PRESENT_*`) |
@@ -224,7 +226,7 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | How the city and the ground are drawn (boxes, outlines, roofs, terrain, street lines, how far) | `src/render/buildings.ts`, `src/render/ground.ts`; which boxes and `VIEW_CELLS` in `src/render/cityBoxes.ts`; the sky dome and stars in `src/render/sky.ts` |
 | What each difficulty level shows; adding a helper | `src/sim/levels.ts` (one flag per helper), then use it in `main.ts` / the view |
 | Points per landing, what counts as a hit, miss or again | `touchDown()` / `pointsFor()` in `src/sim/presents.ts`, numbers in `config.ts` (`*_POINTS`) |
-| Feed words (points lines, fuel lines) | `WORDS`, `FUEL_LINES` in `src/render/feed.ts`; score/feed layout in `index.html` (`#side`) |
+| Feed words (points lines, fuel lines) | `WORDS`, `FUEL_LINES` in `src/render/feed.ts`; the feed's look in `index.html` (`#side`, `#feed`); where it starts, under the HUD, is `feedTop` from `hudLayout()` |
 | Residents' comments: the lists, handles, how many per home size, mood | `src/render/comments.ts` (fixed, kid-safe lists; `comments.test.ts` checks them) |
 | The feed: how long lines stay, how many show, when they dim, the comment queue (`PACE`, `MAX_WAITING`) | `src/render/feed.ts` (`updateFeed()`, `queue()`, `showFeed()`, `feedHtml()`; `FEED_LIFE`, `FEED_LINES`, `DIM_AFTER`) |
 | What news the feed gets from a tick | `newsOf(before, run)` → `FeedNews` in `src/render/feed.ts`; a new kind of news is a new `FeedNews` field |
@@ -233,15 +235,17 @@ same 1/60 s steps, so it is exact; it costs ~1 ms per tick from high up.
 | Wind strength, gusts, what a gust does to the sleigh | `src/sim/wind.ts`, numbers in `config.ts` (`WIND_*`, `GUST_*`, `STRONG_GUST`) |
 | Chimney smoke, snow drift | `src/render/smoke.ts`, `stepSnow()` in `src/render/snow.ts` |
 | The cold engine: how fast it warms and cools (and by height), the fuel, a crash's fuel leak, sputtering and the stalled glide | `src/sim/engine.ts`, numbers in `config.ts` (`FUEL_*`, `BOOST_HEAT`, `COOL_*`, `SPUTTER`, `GLIDE_*`, `LEAK_RATE`); used in `fly()` and `stunned()` in `flight.ts` |
+| Karjupukki: when he comes (deliveries in a row, ×5 streaks), coming back, his course and height, coaling your homes, gifts and winning him over, his coal and its aim; how hard each level makes him; how he looks; his HUD, feed and end-screen lines | `src/sim/boss.ts` (`stepBoss()`, `move()` shared with `giftInSight()`, `heightAt()`, `throwAt()`), numbers in `config.ts` (`ROW_FIVE`, `BOSS_*`, `COAL_*`, `SOOT_*`), per level in `Rules.boss` (`src/sim/levels.ts`); the row, the trigger, coming back, each home's points, coaling and reclaiming, and the payout in `stepRun()` (`src/sim/run.ts`); sooty roofs via `COALED_COLOUR` in `cityBoxes.ts`; drawn by `src/render/boss.ts`; `bossText()` and `wonText()` (the end screen's `#over-boss`) in `hud.ts`, `bossLine()` in `feed.ts`, the viewers' `POOLS.boss`/`bossWon`/`bossLost` in `comments.ts`; sounds `boss`/`gift`/`won` in `sound.ts`; `__game.summon()` / `boss()` in `main.ts` |
 | Fuel canisters: when one drops (the streak), where, how it falls, what a catch gives | `stepRun()` in `src/sim/run.ts`; `src/sim/canister.ts`, numbers in `config.ts` (`DROP_*`, `CANISTER_*`, `CATCH_RADIUS`, `MIN_FALL`); the feed lines in `updateFeed()` (`src/render/feed.ts`); how it looks (can, parachute, light column) in `src/render/canister.ts` |
-| What a run is, when it ends, what a new run resets; best score | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), kept with `load()` / `save()` from `src/storage.ts`, layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
+| What a run is, when it ends (stalled and down, or Karjupukki won over), what a new run resets, its record; best score; the win screen and its confetti | `src/sim/run.ts`; the end screen, FLY AGAIN, NEW RUN and best score in `src/main.ts` (`newRunNow()`, `endRun()` re-reads it; a `storage` listener follows other tabs), kept with `load()` / `save()` from `src/storage.ts`, layout in `index.html` (`#over`, `#best`, `#fuel`, `#newrun`) |
 | How the exhaust flame shows the heat (size, colour, flicker) | `flameFor()` in `src/render/flame.ts`; the cone in `makeSleigh()` in `src/render/sleigh.ts` |
 | Tick rate | `SIM_HZ` in `src/sim/config.ts` |
 | Pause | `src/main.ts` (`pause()`, `start()`) |
-| HUD text (score, best, fuel, ALT / HDG / SPD, the keys line, CRASHED!) | `src/render/hud.ts`; put on the page in `draw()` in `src/main.ts` |
+| HUD text (score, best, fuel, ALT / HDG / SPD, the keys line, CRASHED!) | `src/render/hud.ts`; drawn each frame by `drawHudNow()` in `src/main.ts` |
+| HUD look: where each line goes, colours, sizes, shadows | `hudLayout()` in `src/render/hudLayout.ts` (pure, CSS pixels); drawing, fonts and the device pixel ratio in `drawHud()`, `src/render/hudCanvas.ts`. Keep it on the canvas: visible page text changing each frame makes Firefox drop mouse movement (`tests/e2e/hud.spec.ts` guards it) |
 | Drawing smoothly between ticks | `blendSleigh()`, `blendPresents()` in `src/render/blend.ts` |
 | How the bot plays (cruising height, when it turns, boosting, chasing canisters, looking ahead); which cities and levels the balance report plays | `createBot()` in `src/bot/bot.ts` (its numbers at the top); `SEEDS`, `LEVELS` in `tests/balance/balance.test.ts` |
-| Sound: which moments make one, what each sounds like, mute | `cuesOf()` and `recipe()` in `src/render/sound.ts`; playing (Web Audio, started at the first cue; FM bells, filtered noise, vibrato, one reverb) in `src/audio.ts`, where `createMixer()` also plays into an offline context to listen without the game; M, the remembered mute and `play()` in `src/main.ts` |
+| Sound: which moments make one, what each sounds like, mute | `cuesOf()` and `recipe()` in `src/render/sound.ts`; playing (Web Audio, switched on by `unlock()` in the click or key press that starts flying, as Safari needs; FM bells, filtered noise, vibrato, one reverb) in `src/audio.ts`, where `createMixer()` also plays into an offline context to listen without the game; M, the remembered mute, `play()` and the `unlock()` call in `start()` in `src/main.ts` |
 
 A movement change normally touches `config.ts` or `flight.ts` and its tests;
 nothing in `src/render/` needs to change for the sleigh to move differently.
@@ -343,7 +347,7 @@ npm ci                     # once (or npm install)
 npm run dev                # http://localhost:5173 — click to fly; ?seed=42 for another city
 ```
 Live build: https://saaga0h.github.io/6ROF/ (deployed from `main` by CI after all tests pass).
-Useful URL flags: `?test` (frozen clock, drive with `window.__game.advance(n)`; `__game.drop()` drops a fuel canister),
+Useful URL flags: `?test` (frozen clock, drive with `window.__game.advance(n)`; `__game.drop()` drops a fuel canister, `__game.summon()` announces Karjupukki),
 `?seed=n`, `?level=easy|hard|oldschool`, `?snow=0`, `?mouse=delta|stick`.
 
 **Run the tests**
@@ -356,8 +360,8 @@ npm run test:all                           # typecheck + unit + e2e — what CI 
 npm run balance                            # the bot plays whole runs and prints how they went (~2 min; checks nothing)
 ```
 
-**Tests that guard sleigh movement and presents** (counts from the 2026-12-21 run: 513
-unit tests in 35 files, ~16 s, most of it the bot playing a whole run per level, side by side; 72 e2e tests in 14 files, ~18 s locally; all green):
+**Tests that guard sleigh movement and presents** (counts from the 2026-12-22 run: 588
+unit tests in 39 files, ~19 s, most of it the bot playing a whole run per level, side by side; 80 e2e tests in 16 files, ~26 s locally; all green):
 
 | File | Tests | What it pins down |
 |---|---|---|
@@ -368,34 +372,40 @@ unit tests in 35 files, ~16 s, most of it the bot playing a whole run per level,
 | `tests/unit/roofs-collision.test.ts`, `chimney-collision.test.ts` | 11 + 4 | pointed roofs, chimneys |
 | `tests/unit/camera.test.ts` | 5 | chase-camera easing (look only) |
 | `tests/unit/presents.test.ts` | 38 | Space fires, cannon velocity, hold/repeat/cap, arc + parachute numbers, landing, walls, delivery, range, landing marker (exact vs. a real present, the home it would deliver to), drifting in the wind |
-| `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default |
+| `tests/unit/levels.test.ts` | 9 | which helpers each level shows, wind on old school only; URL vs. remembered vs. default; Karjupukki per level (5/7/9 gifts, 4/4/3 m) |
 | `tests/unit/scoring.test.ts` | 26 | points per landing: rooftop, chimney (gone at once), again, misses (press vs. autofire), scores once, cap, far away; streak ×1…×5, broken by a miss or crash, worn down every 8 s; which home |
-| `tests/unit/feed.test.ts` | 40 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments; a tick's news read off the run (`newsOf`), the list's HTML (`feedHtml`) |
-| `tests/unit/hud.test.ts` | 11 | SCORE / BEST / FUEL text; ALT / HDG / SPD (compass points, height above a hill, 0 while crashed); the keys line (♪ OFF when muted); CRASHED! |
-| `tests/unit/sound.test.ts` | 16 | which moments make a sound (deliveries by streak step, miss, parachute, crash, canister, stall) and what each sounds like (short, never loud even layered; sleigh bells growing up the streak, a low flump, a rising fwump, thump + crunch + bells, a falling whistle, rising bubbles, slowing putts; the reverb) |
+| `tests/unit/feed.test.ts` | 40 | feed line format and words per kind, 8 s lifetime, 16 lines on screen, the queue (news at once, comments 0.5 s apart, at most 20 waiting), comments shown when due; streak suffix, "streak lost" line; fuel canister lines; engine news (sputter, stall, empty) and the viewers' comments on it, not repeated while in the feed; a crash's "Fuel leak −n" line and the street's queued comments; a tick's news read off the run (`newsOf`), the list's HTML (`feedHtml`); Karjupukki's lines (coming, a gift n/5, won over +bonus, flew off) and the viewers on them; a coaled home's "Coal! −n" |
+| `tests/unit/hud.test.ts` | 13 | SCORE / BEST / FUEL text; ALT / HDG / SPD (compass points, height above a hill, 0 while crashed); the keys line (♪ OFF when muted); CRASHED!; KARJUPUKKI IN n / g/5 · t s; the end screen's KARJUPUKKI WON OVER! (and for a near-perfect win the Korvatunturi line: no crash, 20+ deliveries, 95%) |
+| `tests/unit/hud-layout.test.ts` | 7 | the HUD canvas's layout: the flight line top left, the right column in order (score, fuel, best, Karjupukki, keys), the old colours and sizes (following the window width between the old limits), lines left out move the rest up, the feed starts under it, CRASHED! in the middle |
+| `tests/unit/sound.test.ts` | 22 | which moments make a sound (deliveries by streak step, miss, parachute, crash, canister, stall) and what each sounds like (short, never loud even layered; sleigh bells growing up the streak, a low flump, a rising fwump, thump + crunch + bells, a falling whistle, rising bubbles, slowing putts; the reverb); Karjupukki: a grunt and a horn, a bell twice for a gift, a long jingle when won over; a coaled home's clunk |
+| `tests/unit/audio.test.ts` | 4 | switching the sound on: `unlock()` (in the click or key press that starts flying) makes the audio and resumes it at once, before any cue, as Safari needs; one audio for the game; resumed again if suspended; no audio: silent, no error |
 | `tests/unit/blend.test.ts` | 7 | drawing between ticks: halfway, the heading the short way, exactly the latest at t ≥ 1, no blend across a crash or a jump; presents by id |
 | `tests/unit/storage.test.ts` | 3 | the browser's storage: save and load; blocked or missing storage never throws |
-| `tests/unit/comments.test.ts` | 21 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles; engine lines say boost, empty-tank lines point at fuel drops; the street on a fuel leak (1–2, about the leak, trickling in) |
+| `tests/unit/comments.test.ts` | 19 | residents per home size, trickle timing, mood per delivery, hype, again, passers-by; kid-safe lists and handles; engine lines say boost, empty-tank lines point at fuel drops; the street on a fuel leak (1–2, about the leak, trickling in) |
 | `tests/unit/engine.test.ts` | 27 | engine heat: boost warms, cruising cools (faster high up), stunned cools; fuel: ~40 s of boost, empty tank does nothing; sputtering (weaker, sinks); stalled (no climbing, a gentle glide, boost revives it with fuel); a crash leaks fuel while stunned (4/s, ~7 at cruise, ~12 at full speed, none on a bounce), `leakAhead` |
 | `tests/unit/run.test.ts` | 23 | a new run (warm, full tank), a tick of the run, the end (stalled + down, fuel or not), nothing moves after; pacing (never boosting ~2 min, 1 s in 4 ~4, held boost sooner, low outlasts high); fuel canisters (dropped on reaching ×3, one at a time, caught within 4 m: +30 fuel and warm, lost on landing); best score |
 | `tests/unit/canister.test.ts` | 9 | where a canister drops (cone ahead, 60 m up, same seed same spot), 10 s of falling in the real city, falling and drifting, landing on street or rooftop; reachable by a sleigh flying at it (90 drops) |
 | `tests/unit/flame.test.ts` | 6 | the exhaust flame: orange → blue and smaller as it cools, bigger boosting, steady vs. flickering, none when stalled |
 | `tests/unit/wind.test.ts` | 24 | base wind and gusts over 10 min (bounds, slow change, no jumps), what pushes the sleigh, never into a wall |
-| `tests/unit/city-boxes.test.ts` | 11 | what the view draws, incl. delivered homes lit (2), each building's home |
+| `tests/unit/city-boxes.test.ts` | 12 | what the view draws, incl. delivered homes lit (2), each building's home; coaled homes sooty, not lit |
 | `tests/unit/bot-easy.test.ts`, `bot-hard.test.ts`, `bot-oldschool.test.ts` | 1 + 1 + 1 | a whole run per level, each in its own file so they play side by side (checks in `bot-checks.ts`): every shot delivers on easy and hard (10+ homes, a canister caught, ≤ 2 crashes), old school still scores; it ends or hits the limit |
 | `tests/unit/bot.test.ts` | 3 | the bot's spec, on short runs: the 15 min limit and a run stopped by it; easy = hard (2 min); same seed, same run |
+| `tests/unit/boss.test.ts` | 40 | Karjupukki: deliveries in a row and ×5 streaks (every 5th; a miss or crash starts over, "again" doesn't); announced on the 4th ×5 streak after 3 min, here 5 s later 70 m ahead; weaving, 10 m under the sleigh (62–78 m, ≤ 8 m/s); toward the nearest gifted home within 300 m (≤ 0.6 rad/s), coaling the ones he passes over (one per 2 s, −their points), reclaimed by delivering again; gifts within 4 m (not landings), the level's number (5/7/9) win him over and end the run (+2000 and 10 per fuel left, nothing moves after), 60 s and he flies off, back 90 s later with the level's rules; his coal every 2 s, aimed where the sleigh will be ± 4 m (3 m on old school); `giftInSight` exact against real shots while the sleigh holds its height; his team solid (one floating box turned the way he faces; a glancing touch bounces, flying into him crashes, never through; presents pass as gifts); the run's record (deliveries, misses, agains, crashes of any kind) |
+| `tests/unit/sensitivity.test.ts` | 9 | the wheel and the mouse sensitivity: ×0.5 to begin with, 10% per 100 px of scroll however many events (a trackpad swipe as gradual as a wheel), Firefox's lines and pages, ×0.3–×4; the - and + keys (by the character typed, so a Finnish + works; = too): 10% a press |
 | `tests/unit/home-in-sight.test.ts` | 3 | the home in sight's pulse: every 1.6 s, 0.12–0.3 gold light, smooth |
-| `tests/e2e/flight.spec.ts` | 20 | real keys + mouse → movement and HUD in the browser; the first mouse event after each click to fly (pointer lock) moves nothing |
+| `tests/e2e/flight.spec.ts` | 22 | real keys + mouse → movement and HUD in the browser; the first mouse event after each click to fly (pointer lock) moves nothing; the wheel: a trackpad swipe changes the sensitivity gradually, the old remembered one starts over at ×0.5; the - and + keys: a notch a press, remembered, named in the help line |
+| `tests/e2e/hud.spec.ts` | 2 | flying, turning and boosting change nothing on the visible page (Firefox drops mouse movement in frames where page text changes); the HUD drawn on its canvas: the flight line top left, the score gold top right |
 | `tests/e2e/rooftops.spec.ts` | 5 | the view really draws every building and chimney near the sleigh, at the start and far out, and old-town roofs (`__game.view()`) |
 | `tests/e2e/hills.spec.ts` | 2 | altitude HUD and hill following in the browser |
 | `tests/e2e/presents.spec.ts` | 3 | real Space presses: fire, fall and vanish, hold/repeat |
 | `tests/e2e/sound.spec.ts` | 2 | a real delivery asks for a "pff" then its chime; M mutes, shown and remembered (`__game.sounds()`: nothing is listened to) |
 | `tests/e2e/levels.spec.ts` | 8 | level picker remembered, URL wins; marker on easy only; the headlight draws nothing over the sleigh and lights a pool on the street with no dark cross (canvas pixels, easy vs. hard); the home in sight glows and pulses on easy, never on hard; glow after a real delivery |
-| `tests/e2e/score.spec.ts` | 4 | SCORE top right; −1 and −7 over the street; a real delivery in the feed |
-| `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, deliveries for fuel) |
+| `tests/e2e/score.spec.ts` | 4 | SCORE 0 from the start; −1 and −7 over the street; a real delivery in the feed |
+| `tests/e2e/pause.spec.ts` | 4 | hidden page (Page Visibility API) or lost focus pauses: start screen, keys let go, sleigh stops; no fast-forward on return; the start screen's tip (keep the engine warm, the streaks coming and the gifts delivered, watch out for Karjupukki) |
 | `tests/e2e/restart.spec.ts` | 7 | a stalled engine ends a run: end screen, frozen; FLY AGAIN without a reload (refuelled); best score across runs, reloads and levels, and in two tabs (never lowered, shown live); NEW RUN and level change mid-run |
 | `tests/e2e/engine.spec.ts` | 4 | FUEL under the score counts down only while boosting; the flame warm → boost → cool → stalled; a sputtering engine gets viewers' comments; a crash leaks fuel: FUEL counts down while stunned, the feed line, the street's comments |
 | `tests/e2e/canister.spec.ts` | 2 | a drop (via `__game.drop()`, ?test only): feed line, canister and light column drawn; caught with real keys (+30 FUEL, warm), or lost |
+| `tests/e2e/boss.spec.ts` | 4 | Karjupukki summoned (`__game.summon()`, ?test only): feed, HUD countdown, grunt; drawn ahead and high, his coal drawn; on easy, chased like a player and gifted when he glows (feed, HUD, bell); never glows on hard; it takes 7 on hard, 9 on old school; winning (`__game.giftNow()`) ends the run: end screen with the bonus, KARJUPUKKI WON OVER!, confetti, FLY AGAIN clears them |
 | `tests/e2e/journey.spec.ts` | 1 | a player's whole run with real keys: open, climb / turn / boost, deliver a present to the home in sight (score, feed, jingle), the run ends (end screen, NEW BEST!, frozen), FLY AGAIN gives a fresh run whose feed never shows the old run's lines |
 | `tests/e2e/wind.spec.ts` | 3 | wind on old school only; a real present lands elsewhere in it; smoke on every level |
 

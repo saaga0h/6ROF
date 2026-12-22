@@ -28,7 +28,7 @@ const flame = (page: Page) => page.evaluate(() => window.__game.view().flame);
 
 test('FUEL under the score: 100 at takeoff, counting down while boosting, not while cruising', async ({ page }) => {
   const errors = await open(page);
-  await expect(page.locator('#fuel')).toBeVisible();
+  await expect(page.locator('#fuel')).toBeAttached(); // drawn on the HUD canvas from this text (hud.spec.ts)
   await expect(page.locator('#fuel')).toHaveText('FUEL 100');
   await page.keyboard.down('Shift');
   const boosted = await advance(page, 120);

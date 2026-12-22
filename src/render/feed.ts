@@ -8,11 +8,13 @@ import { leakAhead } from '../sim/engine';
 import type { Sleigh } from '../sim/flight';
 import type { Scored } from '../sim/presents';
 import type { CanisterNews, Run } from '../sim/run';
-import { commentsFor, engineComments, leakComments, type Comment, type EngineNews } from './comments';
+import type { BossNews } from '../sim/boss';
+import { winBonus } from '../sim/boss';
+import { bossComments, commentsFor, engineComments, leakComments, type Comment, type EngineNews } from './comments';
 import { signed } from './hud';
 
 export interface FeedEntry {
-  kind: 'score' | 'comment' | 'lost' | 'fuel' | 'leak';
+  kind: 'score' | 'comment' | 'lost' | 'fuel' | 'leak' | 'boss' | 'coal';
   name?: string; // who commented
   about?: EngineNews; // a viewer's comment on the engine
   due?: number; // a queued comment's own time; it shows at `at`, no sooner
@@ -30,6 +32,8 @@ export interface FeedNews {
   canister?: CanisterNews | null; // a fuel canister dropped, caught or lost
   engine?: EngineNews | null; // the engine started to sputter, stalled or ran dry
   leak?: number; // the fuel a crash that just happened will leak
+  boss?: { news: BossNews; gifts: number; needs: number; bonus?: number }; // Karjupukki's news, his gifts so far, what it takes (won: the bonus)
+  coaled?: number; // he coaled a home of yours: the points it cost
 }
 
 const FEED_LIFE = 8; // seconds a line stays
@@ -54,14 +58,26 @@ export function feedLine(s: Scored): string {
 
 const FUEL_LINES: Record<CanisterNews, string> = { drop: 'FUEL DROP!', caught: `+${CANISTER_FUEL} FUEL`, lost: 'Fuel drop lost' };
 
+// Karjupukki's lines; none for his arrival or his coal hitting (the crash's leak line says it).
+function bossLine({ news, gifts, needs, bonus = 0 }: NonNullable<FeedNews['boss']>): string | null {
+  if (news === 'coming') return 'KARJUPUKKI IS COMING!';
+  if (news === 'gift') return `Gift for Karjupukki! ${gifts}/${needs}`;
+  if (news === 'won') return `${signed(bonus)} KARJUPUKKI IS PLEASED!`;
+  if (news === 'lost') return 'Karjupukki flew off';
+  return null;
+}
+
 // The feed after a tick's news. Lines older than FEED_LIFE (counted from
 // when they showed) go. News shows at once: each landing's points line, a
 // "streak lost" line if a streak of 2+ just broke, a line if a fuel canister
 // dropped, was caught or was lost, viewers on the engine news (not again
-// while they're still in the feed), and a crash's fuel leak. Residents',
+// while they're still in the feed), a crash's fuel leak, Karjupukki's news
+// with the viewers' comments on it, and a home he coaled. Residents',
 // passers-by's and the street's comments on a leak queue (see queue()).
 export function updateFeed(feed: readonly FeedEntry[], now: number, news: FeedNews = {}): FeedEntry[] {
-  const { scored = [], lostStreak = 0, canister = null, engine = null, leak = 0 } = news;
+  const { scored = [], lostStreak = 0, canister = null, engine = null, leak = 0, boss, coaled } = news;
+  const bossSays = boss ? bossLine(boss) : null;
+  const bossChat = boss && (boss.news === 'coming' || boss.news === 'won' || boss.news === 'lost') ? bossComments(boss.news, now) : [];
   const kept = feed.filter((e) => now - e.at <= FEED_LIFE);
   const sayEngine = engine !== null && !kept.some((e) => e.about === engine);
   const queued = (id: number) => (c: Comment): FeedEntry =>
@@ -77,6 +93,9 @@ export function updateFeed(feed: readonly FeedEntry[], now: number, news: FeedNe
     ...(lostStreak >= 2 ? [{ kind: 'lost' as const, id: 0, text: `Streak of ${lostStreak} lost`, points: 0, at: now }] : []),
     ...(canister ? [{ kind: 'fuel' as const, id: 0, text: FUEL_LINES[canister], points: 0, at: now }] : []),
     ...(leak > 0 ? [{ kind: 'leak' as const, id: 0, text: `Fuel leak −${Math.ceil(leak)}`, points: 0, at: now }] : []),
+    ...(bossSays ? [{ kind: 'boss' as const, id: 0, text: bossSays, points: 0, at: now }] : []),
+    ...(coaled !== undefined ? [{ kind: 'coal' as const, id: 0, text: `Coal! ${signed(-coaled)}`, points: -coaled, at: now }] : []),
+    ...bossChat.map((c): FeedEntry => ({ kind: 'comment', id: 0, name: c.name, text: c.text, points: 0, at: c.at })),
     ...(sayEngine ? engineComments(engine, now).map((c): FeedEntry => ({ kind: 'comment', id: 0, about: engine, name: c.name, text: c.text, points: 0, at: c.at })) : []),
     ...queue(kept, [...kept.filter(isWaiting), ...fresh], now),
   ];
@@ -102,6 +121,10 @@ export function newsOf(before: Sleigh, run: Run): FeedNews {
     canister: run.canisterNews,
     engine: engineNews(before, run.sleigh),
     leak: crashLeak(before, run.sleigh),
+    ...(run.bossNews && {
+      boss: { news: run.bossNews, gifts: run.boss?.gifts ?? 0, needs: run.boss?.needs ?? 0, ...(run.bossNews === 'won' && { bonus: winBonus(run.sleigh.fuel) }) },
+    }),
+    ...(run.coaling && { coaled: run.coaling.points }),
   };
 }
 

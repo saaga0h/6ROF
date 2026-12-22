@@ -134,7 +134,9 @@ function pointsFor(outcome: Outcome, autofire: boolean): number {
   return autofire ? AUTOFIRE_MISS_POINTS : MISS_POINTS;
 }
 
-function fireFrom(s: Sleigh, id: number, autofire = false): Present {
+// A present fired now from the sleigh's nose (exported for the boss's
+// giftInSight, which flies one ahead like predictLanding does).
+export function fireFrom(s: Sleigh, id: number, autofire = false): Present {
   const cp = Math.cos(s.pitch);
   const nose = { x: -Math.sin(s.heading) * cp, y: Math.sin(s.pitch), z: -Math.cos(s.heading) * cp };
   const v = velocity(s);
@@ -150,9 +152,9 @@ function fireFrom(s: Sleigh, id: number, autofire = false): Present {
 // checked against the ground and the buildings around. Under the parachute the
 // horizontal speed fades toward the air's speed (0 in calm air), so the present
 // drifts with the wind; the arc before it isn't pushed.
-type Touch = { normal: Vec; outcome: Outcome; chimney: boolean; home?: Home }; // chimney: on a chimney top
+export type Touch = { normal: Vec; outcome: Outcome; chimney: boolean; home?: Home }; // chimney: on a chimney top
 
-function fly(start: Present, seconds: number, city: City, delivered: string[], air: Air = CALM.base): { present: Present; normal?: Vec; touched?: Touch } {
+export function fly(start: Present, seconds: number, city: City, delivered: string[], air: Air = CALM.base): { present: Present; normal?: Vec; touched?: Touch } {
   const p = { ...start };
   const n = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vy, p.vz) * seconds) / MAX_MOVE));
   const dt = seconds / n;

@@ -113,12 +113,45 @@ feed tells when one drops, is caught or is lost.
 - In code: `Canister`, `dropCanister()` and `fall()` in `src/sim/canister.ts`; `Run.canister`.
 - Not: power-up, pickup, crate, bonus (the score has bonuses; this is fuel).
 
+**Karjupukki**: the boss (Day 16), a rival Yule figure on a dark sleigh pulled
+by four huge boars, a nod to Pratchett's Hogfather. He comes after some
+serious play: every fifth delivery in a row is a **×5 streak**, and with three
+behind you and 3 minutes flown, the next one announces him ("KARJUPUKKI IS
+COMING!"). 5 s later he arrives ahead, flying a weaving course of his own about
+10 m below the sleigh (62–78 m up), toward the nearest home with your present.
+You don't shoot him down: a present that reaches him is a **gift**, and enough
+of them within 60 s (easy 5, hard 7, old school 9) **win him over**: +2000 and
+10 points per unit of fuel left, and the **run ends, won** (the end screen says
+so, with confetti; a near-perfect run, by the run's **record** of deliveries,
+misses, agains and crashes, also gets the Korvatunturi job offer). Meanwhile he throws
+**coal** where the sleigh will be, give or take (a better aim on old school):
+a hit is a crash. And he **coals** your homes: passing over one, its present
+is gone and you lose what it scored, until you deliver to it again
+(**reclaim** it). If time runs out he flies off, and he's back 90 s later,
+until he's won over. On easy he glows gold when a present would reach him.
+His sleigh and boars are solid (`body()`, one floating box turned the way he
+moves): the sleigh bounces off or crashes into him as into a building.
+- In code: `Boss`, `BossRules`, `summon()`, `stepBoss()`, `giftInSight()` and `Coal` in `src/sim/boss.ts`; `Rules.boss` in `levels.ts`; `Run.row`, `Run.fives`, `Run.boss`, `Run.bossBack`, `Run.bossWon`, `Run.bossNews`, `Run.homePoints`, `Run.coaled`, `Run.coaling`; drawn by `src/render/boss.ts`.
+- A **coaled home** is drawn sooty (`COALED_COLOUR` in `cityBoxes.ts`) until reclaimed.
+- **Deliveries in a row** (`Run.row`) are not the **streak**: the streak (the multiplier) stops at ×5 and wears down; the row keeps counting until a miss, a crash or the streak wearing out to nothing.
+- Not: Hogfather (his name is ours), enemy, villain (he's won over, not beaten). The code says "boss" for him.
+
 **Run**: one game, from takeoff until the engine stalls and the sleigh is down on
-the street or the ground (the **end**). **Fly again** starts a new run: score 0, no presents, a fresh sleigh.
+the street or the ground, or until Karjupukki is won over (the **end**). **Fly again** starts a new run: score 0, no presents, a fresh sleigh.
 The **best score** is the highest final score of a run, kept per level.
 - In code: `Run`, `newRun()` and `stepRun()` in `src/sim/run.ts`.
 - Not: game, round, session, restart (as a noun).
 - The falling flakes in the view are just **snow**: weather, no rule.
+
+**HUD**: the game's own lines over the view: the **flight line** (ALT / HDG /
+SPD) top left; the score, fuel, best, Karjupukki's line and the **keys line** top
+right; CRASHED! in the middle. Since Day 16 it's drawn on its own canvas, the
+**HUD canvas**, not as page text: Firefox drops the mouse movement of every
+frame in which visible page text changes, and the HUD changed every frame. The
+**feed** (the delivery lines and comments under it) stays page text: it changes
+only on news.
+- In code: the text from `src/render/hud.ts`, where it goes from `hudLayout()` in `src/render/hudLayout.ts`, drawn by `drawHud()` in `src/render/hudCanvas.ts`; `#hudcanvas` in `index.html`. The same text is kept in the hidden `#hudtext` for the tests, `#score` for screen readers.
+- Not: overlay, status bar.
 
 **Sound**: short Christmas foley sound effects, generated in code (no
 recordings), with a soft reverb like a snowy night. Each moment that makes a
@@ -129,7 +162,7 @@ rattles the bells; a fuel canister dropping whistles down like a cartoon bomb,
 catching it goes "glug" up; the engine stalling coughs to a stop. A home that
 already has its present (again) makes none. **M** mutes and unmutes
 (remembered); sound is on to begin with.
-- In code: `Cue`, `cuesOf()`, `recipe()` (its `Voice`s) and `REVERB` in `src/render/sound.ts` (what to play, as data); playing it in `src/audio.ts`.
+- In code: `Cue`, `cuesOf()`, `recipe()` (its `Voice`s) and `REVERB` in `src/render/sound.ts` (what to play, as data); playing it in `src/audio.ts`, switched on by `unlock()` in the click or key press that starts flying (Safari plays nothing otherwise).
 - Not: SFX, music, audio clip.
 
 **Tick**: one step of the game rules, exactly 1/60 s. Only ticks move the sleigh.

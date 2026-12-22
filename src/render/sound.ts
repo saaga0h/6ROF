@@ -10,7 +10,7 @@ import { engineNews } from './feed';
 
 export type Cue =
   | { kind: 'deliver'; step: number } // step: the streak multiplier, 1–5
-  | { kind: 'miss' | 'chute' | 'crash' | 'drop' | 'catch' | 'stall' };
+  | { kind: 'miss' | 'chute' | 'crash' | 'drop' | 'catch' | 'stall' | 'boss' | 'gift' | 'won' | 'coaled' };
 
 // One voice of a sound: a wave (or noise) starting `at` seconds in, its pitch
 // sliding from `from` to `to` Hz (noise: its filter's frequency), fading in
@@ -35,7 +35,8 @@ export const REVERB = { seconds: 2.2, wet: 0.25 };
 const MAX_STEP = 5;
 
 // The sound cues from one tick to the next: landings first, then a parachute
-// opening (one "pff" however many), a crash, a fuel canister, a stall.
+// opening (one "pff" however many), a crash, a fuel canister, Karjupukki
+// (announced, a gift, won over, a home of yours coaled), a stall.
 export function cuesOf(before: { sleigh: Sleigh; presents: readonly Present[] }, run: Run): Cue[] {
   const cues: Cue[] = [];
   for (const s of run.cannon.scored) {
@@ -47,6 +48,10 @@ export function cuesOf(before: { sleigh: Sleigh; presents: readonly Present[] },
   if (!before.sleigh.crashed && run.sleigh.crashed) cues.push({ kind: 'crash' });
   if (run.canisterNews === 'drop') cues.push({ kind: 'drop' });
   if (run.canisterNews === 'caught') cues.push({ kind: 'catch' });
+  if (run.bossNews === 'coming') cues.push({ kind: 'boss' });
+  if (run.bossNews === 'gift') cues.push({ kind: 'gift' });
+  if (run.bossNews === 'won') cues.push({ kind: 'won' });
+  if (run.coaling) cues.push({ kind: 'coaled' });
   if (engineNews(before.sleigh, run.sleigh) === 'stall') cues.push({ kind: 'stall' });
   return cues;
 }
@@ -85,6 +90,21 @@ export function recipe(cue: Cue): Voice[] {
       return [{ at: 0, length: 0.9, wave: 'sine', from: 1800, to: 400, gain: 0.08, attack: 0.05, vibrato: { rate: 7, depth: 0.02 } }];
     case 'catch': // glug: warm bubbles, each higher
       return [260, 340, 440, 580].map((pitch, i) => ({ at: i * 0.08, length: 0.12, wave: 'sine', from: pitch, to: pitch * 1.5, gain: 0.12, attack: 0.01 }));
+    case 'boss': // Karjupukki announced: a boar's grunt, and a low horn
+      return [
+        { at: 0, length: 0.3, wave: 'noise', filter: 'lowpass', q: 6, from: 450, to: 180, gain: 0.2, attack: 0.02 },
+        { at: 0.3, length: 0.8, wave: 'sawtooth', from: 98, to: 92, gain: 0.08, attack: 0.08 },
+        { at: 0.3, length: 0.8, wave: 'sine', from: 147, to: 138, gain: 0.06, attack: 0.08 },
+      ];
+    case 'coaled': // a home of yours coaled: a dull, sooty clunk
+      return [
+        { at: 0, length: 0.2, wave: 'noise', filter: 'lowpass', q: 2, from: 400, to: 120, gain: 0.18, attack: 0.005 },
+        { at: 0, length: 0.25, wave: 'sine', from: 90, to: 55, gain: 0.15 },
+      ];
+    case 'gift': // a gift for him: a bell rung twice
+      return [bell(0, BELLS[4]!, 0.1), bell(0.12, BELLS[5]!, 0.1)];
+    case 'won': // won over: a long jingle, climbing past the ×5 delivery's
+      return [...BELLS, 3520, 4186].map((pitch, i) => bell(i * 0.08, pitch, 0.09));
     case 'stall': // the engine coughing to a stop: putts, slower and lower
       return [0, 0.12, 0.27, 0.45, 0.68].map((at, i) => ({ at, length: 0.08, wave: 'noise', filter: 'lowpass', q: 4, from: 900 - i * 100, to: (900 - i * 100) * 0.4, gain: 0.25 }));
   }

@@ -10,9 +10,15 @@
 //   and none of its presents is already heading for;
 // - it goes for a fuel canister as soon as one drops: it steers and climbs or
 //   sinks to where the canister will be when it gets there;
+// - Karjupukki (Day 16): while he's here (and no canister is falling) it
+//   chases him, 12 m above him, boosting while he's over 20 m ahead, and
+//   fires whenever a present would reach him (giftInSight, exact like the
+//   landing prediction while the sleigh holds its height, so it fires at him
+//   only then, and holds its height until that present has arrived);
 // - it boosts when the engine gets cold, until it's warm again;
 // - it looks a second ahead, and climbs or turns away from what it would hit.
 // Not shipped with the game: only the tests and the balance report use it.
+import { giftInSight, stepBoss, withBody, type Boss } from '../sim/boss';
 import { createCity, groundAt, type City } from '../sim/city';
 import { CEILING, CHUTE_FALL_SPEED, MAX_PRESENTS, SIM_HZ } from '../sim/config';
 import { NO_CONTROLS, step, type Controls, type Sleigh } from '../sim/flight';
@@ -34,9 +40,11 @@ export interface BotRun {
   misses: number;
   drops: number; // fuel canisters dropped
   catches: number;
-  crashes: number;
+  crashes: number; // its own (coal hits apart)
+  coalHits: number; // Karjupukki's coal hitting it
+  boss: 'won' | 'lost' | 'unfinished' | null; // how it went with Karjupukki (unfinished: the run ended first); null: he never came
   seconds: number; // game time played
-  ended: 'stall' | 'limit'; // the engine stalled and the sleigh came down, or the limit stopped it
+  ended: 'won' | 'stall' | 'limit'; // Karjupukki won over (that ends a run), the engine stalled and the sleigh came down, or the limit stopped it
 }
 
 const TICK = 1 / SIM_HZ;
@@ -48,26 +56,32 @@ const LOOK = SIM_HZ; // ticks looked ahead for something to hit
 const REPLAN = 6; // ticks between looks ahead
 const TARGET_LIFE = 30; // s: a home "taken" by a present in the air, at most this long
 const SIGHT = 3; // ticks between landing predictions (the spot moves ~1 m in that time)
+const ABOVE_BOSS = 12; // m: where it holds itself over Karjupukki…
+const BEHIND_BOSS = 20; // m: …boosting while further than this from him
 
 export function playRun(seed: number, level: Level, limit = LIMIT): BotRun {
   const city = createCity(seed);
   const windAtNow = (t: number) => (rulesFor(level).wind ? windAt(seed, t) : CALM);
   const bot = createBot(city);
-  const tally = { shots: 0, deliveries: 0, misses: 0, catches: 0, crashes: 0 };
+  const tally = { shots: 0, deliveries: 0, misses: 0, catches: 0, crashes: 0, coalHits: 0 };
+  let boss: BotRun['boss'] = null;
   let run = newRun();
   for (let i = 0, n = Math.round(limit * SIM_HZ); i < n && !run.over; i++) {
     const wind = windAtNow(run.time);
-    const next = stepRun(run, bot.controls(run, wind), TICK, city, wind);
+    const next = stepRun(run, bot.controls(run, wind), TICK, city, wind, rulesFor(level).boss);
     for (const s of next.cannon.scored) {
       tally.shots += 1;
       if (s.outcome === 'chimney' || s.outcome === 'rooftop') tally.deliveries += 1;
       if (s.outcome === 'miss') tally.misses += 1;
     }
     if (next.canisterNews === 'caught') tally.catches += 1;
-    if (!run.sleigh.crashed && next.sleigh.crashed) tally.crashes += 1;
+    if (next.bossNews === 'hit') tally.coalHits += 1;
+    else if (!run.sleigh.crashed && next.sleigh.crashed) tally.crashes += 1;
+    if (next.bossNews === 'coming') boss = 'unfinished';
+    if (next.bossNews === 'won' || next.bossNews === 'lost') boss = next.bossNews;
     run = next;
   }
-  return { seed, level, score: run.cannon.score, ...tally, drops: run.drops, seconds: run.time, ended: run.over ? 'stall' : 'limit' };
+  return { seed, level, score: run.cannon.score, ...tally, boss, drops: run.drops, seconds: run.time, ended: run.bossWon ? 'won' : run.over ? 'stall' : 'limit' };
 }
 
 interface Bot {
@@ -76,6 +90,7 @@ interface Bot {
 
 function createBot(city: City): Bot {
   const taken = new Map<string, number>(); // home → when a present was fired at it
+  let forBoss: number[] = []; // presents (ids) on their way to Karjupukki
   let cruise = Math.PI / 4; // the diagonal it cruises along
   let turn = 1; // which way the next 90° turn goes
   let lastSight = 0; // run time a home was last in sight
@@ -88,10 +103,13 @@ function createBot(city: City): Bot {
     controls(run, wind) {
       const s = run.sleigh;
       for (const [home, at] of taken) if (run.cannon.delivered.includes(home) || run.time - at > TARGET_LIFE) taken.delete(home);
+      forBoss = forBoss.filter((id) => run.cannon.presents.some((p) => p.id === id && !p.landed));
 
       boosting = s.fuel > 0 && (s.heat < COLD || (boosting && s.heat < WARM));
       let c: Controls = { ...NO_CONTROLS, boost: boosting };
+      const boss = run.boss && run.boss.arrivesIn <= 0 ? run.boss : null;
       if (run.canister) c = chase(c, s, run.canister);
+      else if (boss) c = chaseBoss(c, s, boss);
       else {
         if (run.time - lastSight > SEEK) {
           cruise = wrapAngle(cruise + (turn * Math.PI) / 2);
@@ -104,18 +122,28 @@ function createBot(city: City): Bot {
       // Look ahead; if that way hits something, climb or turn away for a while.
       if (dodgeLeft > 0) dodgeLeft -= 1;
       else dodge = null;
-      if (!dodge && Math.round(run.time * SIM_HZ) % REPLAN === 0 && hits(s, c, city, wind)) {
+      const solid = withBody(city, run.boss); // Karjupukki's team is in the way too
+      if (!dodge && Math.round(run.time * SIM_HZ) % REPLAN === 0 && hits(s, c, solid, wind)) {
         const ways: Controls[] = [{ ...c, up: true, down: false }, { ...c, up: true, left: true, right: false }, { ...c, up: true, right: true, left: false }];
-        dodge = ways.find((w) => !hits(s, w, city, wind)) ?? ways[0]!;
+        dodge = ways.find((w) => !hits(s, w, solid, wind)) ?? ways[0]!;
         dodgeLeft = 2 * REPLAN;
       }
       if (dodge) c = { ...dodge, boost: c.boost };
+      // A present on its way to Karjupukki: hold the height, or his (which
+      // follows the sleigh) changes and the present misses him.
+      if (forBoss.length > 0 && !dodge) c = { ...c, up: false, down: false };
 
       // Fire: a fresh press, when the present would deliver to a home not yet taken.
       if (fired || run.cannon.presents.length >= MAX_PRESENTS || Math.round(run.time * SIM_HZ) % SIGHT !== 0) fired = false;
       else {
-        const landing = predictLanding(step(s, c, TICK, city, wind), city, run.cannon.delivered);
-        if (landing?.home !== undefined) {
+        const next = step(s, c, TICK, city, wind);
+        // Karjupukki as he'll be when the present leaves; no more presents than he still needs.
+        const wanted = boss !== null && boss.gifts + forBoss.length < boss.needs && Math.abs(s.lift) < 0.01 && !c.up && !c.down;
+        const landing = wanted && giftInSight(next, stepped(boss, next, run.cannon.delivered, city), city, run.cannon.delivered) ? null : predictLanding(next, city, run.cannon.delivered);
+        if (landing === null) {
+          fired = true;
+          forBoss.push(run.cannon.nextId);
+        } else if (landing?.home !== undefined) {
           lastSight = run.time;
           if (!taken.has(landing.home)) {
             taken.set(landing.home, run.time);
@@ -147,6 +175,19 @@ function chase(c: Controls, s: Sleigh, canister: { x: number; y: number; z: numb
   if (far > 25) return steered;
   const side = dx * Math.cos(s.heading) - dz * Math.sin(s.heading); // + : to the right
   return { ...steered, slideRight: side > 0.5, slideLeft: side < -0.5 };
+}
+
+// Karjupukki as he'll be when a present fired now leaves (his own next step).
+function stepped(boss: Boss, sleigh: Sleigh, delivered: readonly string[], city: City): Boss {
+  return stepBoss(boss, sleigh, [], delivered, TICK, city).boss ?? boss;
+}
+
+// After Karjupukki: steer at him, hold ABOVE_BOSS over him, boost while he's
+// further than BEHIND_BOSS ahead (not once past him: that only burns fuel).
+function chaseBoss(c: Controls, s: Sleigh, boss: Boss): Controls {
+  const steered = steer(c, s, Math.atan2(-(boss.x - s.x), -(boss.z - s.z)), boss.y + ABOVE_BOSS);
+  const ahead = -(boss.x - s.x) * Math.sin(s.heading) - (boss.z - s.z) * Math.cos(s.heading);
+  return { ...steered, boost: steered.boost || (s.fuel > 0 && ahead > BEHIND_BOSS) };
 }
 
 // Would holding these controls crash within the look ahead?

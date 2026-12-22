@@ -10,19 +10,21 @@
       body { display: grid; place-items: center; font-family: ui-monospace, "Courier New", monospace; }
       #screen { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; }
       #game { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-      #hud { position: absolute; top: 2%; left: 2%; font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .1em; text-shadow: 2px 2px #000; }
-      /* Right column: score, key display, then the feed of landings. */
-      #side { position: absolute; top: 2%; right: 2%; display: flex; flex-direction: column; align-items: flex-end; gap: .4em; text-shadow: 2px 2px #000; pointer-events: none; }
-      #score { font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .1em; color: #f2c14e; }
-      #best { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .1em; color: #c8ccd8; }
-      #best[hidden] { display: none; }
-      #fuel { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .1em; color: #ff9b4a; }
-      #keys { font-size: clamp(10px, 1.6vw, 16px); letter-spacing: .08em; opacity: .8; }
-      #feed { list-style: none; margin: .6em 0 0; padding: 0; display: flex; flex-direction: column; align-items: flex-end; gap: .25em; font-size: clamp(10px, 1.6vw, 16px); }
+      /* The HUD is drawn on its own canvas (src/render/hudCanvas.ts): Firefox drops
+         the mouse movement of frames where visible page text changes. Its text is
+         kept in #hudtext, never shown (display: none, so no layout), for the tests. */
+      #hudcanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      /* The feed of landings, under the HUD's right column (main.ts sets its top). */
+      #side { position: absolute; top: 2%; right: 2%; display: flex; flex-direction: column; align-items: flex-end; text-shadow: 2px 2px #000; pointer-events: none; }
+      /* The score for screen readers only (a live region), written only when it changes. */
+      .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      #feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-end; gap: .25em; font-size: clamp(10px, 1.6vw, 16px); }
       #feed li { background: rgb(5 7 15 / .55); padding: .15em .5em; transition: opacity .5s; }
       #feed li.hit { color: #f2c14e; }
       #feed li.again, #feed li.lost, #feed li.leak { color: #c8ccd8; }
       #feed li.fuel { color: #ff9b4a; }
+      #feed li.boss { color: #ff6a5a; }
+      #feed li.coal { color: #c8ccd8; }
       #feed li.miss { color: #9fb4ff; }
       #feed li.comment { font-size: .85em; color: #e8ecff; max-width: 32em; }
       #feed li.comment .who { color: #8fd3a8; }
@@ -30,8 +32,6 @@
       #screen.stick { cursor: crosshair; }
       #screen.stick::after { content: ""; position: absolute; left: 45%; top: 45%; width: 10%; height: 10%; border: 1px dashed rgb(242 193 78 / .6); border-radius: 50%; pointer-events: none; }
       #screen.crashed #game { filter: sepia(1) saturate(4) hue-rotate(-40deg) brightness(.7); }
-      #banner { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(20px, 6vw, 64px); color: #ff5050; text-shadow: 3px 3px #000; }
-      #banner[hidden] { display: none; }
       #start { position: absolute; inset: 0; display: grid; place-items: center; border: 0; background: rgb(5 7 15 / .55); color: #f2c14e; font: inherit; font-size: clamp(18px, 4.5vw, 44px); letter-spacing: .08em; text-shadow: 3px 3px #000; cursor: pointer; }
       #start:focus-visible { outline: 3px solid #f2c14e; outline-offset: -6px; }
       #start[hidden] { display: none; }
@@ -45,6 +45,12 @@
       #over h2 { margin: 0 0 .3em; font-size: clamp(22px, 6vw, 60px); font-weight: normal; color: #f4f7ff; }
       #over p { margin: 0; font-size: clamp(14px, 3vw, 30px); }
       #over-best { color: #c8ccd8; }
+      #over-boss { color: #ff6a5a; }
+      #over-hired { color: #e8ecff; font-size: .7em; max-width: 30em; }
+      /* Confetti for a win: pieces falling across the screen, tumbling. */
+      #confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #confetti i { position: absolute; top: -4%; width: .6em; height: 1em; animation: confetti linear forwards; }
+      @keyframes confetti { to { transform: translateY(110vh) rotate(720deg); } }
       #again { margin-top: 1em; border: 2px solid #f2c14e; background: rgb(5 7 15 / .7); color: #f2c14e; font: inherit; font-size: clamp(16px, 3.6vw, 36px); letter-spacing: .08em; padding: .3em 1em; cursor: pointer; }
       #again:focus-visible, #newrun:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
       #newrun { position: absolute; bottom: 6%; left: 50%; transform: translateX(-50%); border: 2px solid #f2c14e55; background: rgb(5 7 15 / .7); color: #c8ccd8; font: inherit; font-size: clamp(12px, 2.2vw, 22px); letter-spacing: .08em; padding: .3em .8em; cursor: pointer; }
@@ -59,30 +65,37 @@
   <body>
     <div id="screen">
       <canvas id="game" aria-label="Game view"></canvas>
-      <div id="hud">ALT 030  HDG 000  SPD 024</div>
-      <div id="side">
-        <div id="score" aria-live="polite">SCORE 0</div>
+      <canvas id="hudcanvas" aria-hidden="true"></canvas>
+      <div id="hudtext" hidden>
+        <div id="hud">ALT 030  HDG 000  SPD 024</div>
         <div id="fuel">FUEL 100</div>
         <div id="best" hidden></div>
-        <div id="keys" aria-hidden="true"></div>
+        <div id="boss" hidden></div>
+        <div id="keys"></div>
+        <div id="banner" hidden>CRASHED!</div>
+      </div>
+      <div id="side">
+        <div id="score" class="sr" aria-live="polite">SCORE 0</div>
         <ul id="feed" aria-label="Deliveries"></ul>
       </div>
-      <div id="banner" hidden>CRASHED!</div>
       <button id="start" type="button">▶ CLICK TO FLY</button>
-      <p id="tip">KEEP THE ENGINE WARM: BOOST WARMS IT, BUT BURNS FUEL<br>KEEP THE DELIVERIES FLOWING FOR MORE FUEL</p>
+      <p id="tip">KEEP THE ENGINE WARM, THE STREAKS COMING AND THE GIFTS DELIVERED<br>AND WATCH OUT FOR KARJUPUKKI: HE'S LURKING OUT THERE, WAITING</p>
       <div id="over" role="dialog" aria-label="The run is over" hidden>
-        <h2>DOWN IN THE SNOW</h2>
+        <h2 id="over-title">DOWN IN THE SNOW</h2>
         <p id="over-score">SCORE 0</p>
         <p id="over-best"></p>
+        <p id="over-boss" hidden></p>
+        <p id="over-hired" hidden></p>
         <button id="again" type="button">▶ FLY AGAIN</button>
       </div>
+      <div id="confetti" aria-hidden="true"></div>
       <div id="levels" role="group" aria-label="Difficulty">
         <button type="button" data-level="easy" aria-pressed="false">EASY</button>
         <button type="button" data-level="hard" aria-pressed="false">HARD</button>
         <button type="button" data-level="oldschool" aria-pressed="false">OLD SCHOOL</button>
       </div>
       <button id="newrun" type="button" hidden>NEW RUN</button>
-      <div id="help">mouse aim · A D slide · S/Shift boost · ↑ ↓ lift · ← → turn · Space present · wheel sensitivity · M sound · Esc pause</div>
+      <div id="help">mouse aim · A D slide · S/Shift boost · ↑ ↓ lift · ← → turn · Space present · - + or wheel sensitivity · M sound · Esc pause</div>
     </div>
   </body>
 </html>

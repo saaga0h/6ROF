@@ -46,10 +46,23 @@
 //   "comment" with its name in <span class="who">, "lost", "fuel", "leak",
 //   points "score hit" / "score miss" / "score again"), plus " old" once a
 //   line has shown for more than 5 s.
+// - Karjupukki in the feed (Day 16; the boss's rules: tests/unit/boss.test.ts):
+//   news lines of kind "boss": "KARJUPUKKI IS COMING!" when he's announced,
+//   "Gift for Karjupukki! g/n" for each gift (n: the gifts it takes on the
+//   level), "+b KARJUPUKKI IS PLEASED!" when he's won over (b: his win bonus,
+//   fuel left included; round 6), "Karjupukki flew off" when time ran out;
+//   nothing for his arrival or a lump of coal hitting (the crash's leak line
+//   says it). Coming back after flying off is announced the same way. Viewers chime in from their own lists: two when he's coming,
+//   two when he's won over, one when he flew off. Round 4: a home he coals
+//   gets a grey line of its own, "Coal! −n" (kind "coal", n: what it had
+//   scored), newsOf passing it on as { coaled: n }. newsOf passes his news, his
+//   gift count and what it takes (and, won over, the bonus) on as { boss: {
+//   news, gifts, needs, bonus? } }, only when there is news.
 import { describe, expect, it } from 'vitest';
-import { commentsFor, leakComments } from '../../src/render/comments';
+import { bossComments, commentsFor, leakComments } from '../../src/render/comments';
 import { crashLeak, engineNews, feedHtml, feedLine, newsOf, showFeed, updateFeed, type FeedEntry } from '../../src/render/feed';
 import { newRun } from '../../src/sim/run';
+import { summon } from '../../src/sim/boss';
 import { POOLS } from '../../src/render/comments';
 import { at, near } from './helpers';
 import { leakAhead } from '../../src/sim/engine';
@@ -156,6 +169,44 @@ describe('fuel canisters in the feed', () => {
   });
   it('no news, no line', () => {
     expect(updateFeed([], 5, { canister: null })).toEqual([]);
+  });
+});
+
+describe('Karjupukki in the feed', () => {
+  const lines = (news: Parameters<typeof updateFeed>[2]) => showFeed(updateFeed([], 5, news), 5).filter((e) => e.kind !== 'comment');
+  it('coming, a gift, won over, flew off: a line each, kind "boss"', () => {
+    expect(lines({ boss: { news: 'coming', gifts: 0, needs: 5 } }).map((e) => [e.kind, e.text])).toEqual([['boss', 'KARJUPUKKI IS COMING!']]);
+    expect(lines({ boss: { news: 'gift', gifts: 2, needs: 5 } }).map((e) => [e.kind, e.text])).toEqual([['boss', 'Gift for Karjupukki! 2/5']]);
+    expect(lines({ boss: { news: 'gift', gifts: 6, needs: 9 } }).map((e) => [e.kind, e.text])).toEqual([['boss', 'Gift for Karjupukki! 6/9']]);
+    expect(lines({ boss: { news: 'won', gifts: 7, needs: 7, bonus: 2200 } }).map((e) => [e.kind, e.text])).toEqual([['boss', '+2200 KARJUPUKKI IS PLEASED!']]);
+    expect(lines({ boss: { news: 'lost', gifts: 3, needs: 5 } }).map((e) => [e.kind, e.text])).toEqual([['boss', 'Karjupukki flew off']]);
+  });
+  it('his arrival and his coal hitting: no line of his own', () => {
+    expect(updateFeed([], 5, { boss: { news: 'here', gifts: 0, needs: 5 } })).toEqual([]);
+    expect(updateFeed([], 5, { boss: { news: 'hit', gifts: 0, needs: 5 } })).toEqual([]);
+  });
+  it('viewers chime in: two when he\'s coming, two when he\'s won over, one when he flew off', () => {
+    for (const [news, pool, n] of [['coming', POOLS.boss, 2], ['won', POOLS.bossWon, 2], ['lost', POOLS.bossLost, 1]] as const) {
+      const comments = showFeed(updateFeed([], 5, { boss: { news, gifts: 0, needs: 5 } }), 8).filter((e) => e.kind === 'comment');
+      expect(comments.map((c) => c.text), news).toHaveLength(n);
+      for (const c of comments) expect(pool, news).toContain(c.text);
+      expect(bossComments(news, 5).length, news).toBe(n);
+    }
+  });
+  it('a home he coals: "Coal! −n", kind "coal"; newsOf passes it on', () => {
+    expect(lines({ coaled: 50 }).map((e) => [e.kind, e.text])).toEqual([['coal', 'Coal! −50']]);
+    const run = { ...newRun(), coaling: { home: 'x', points: 25 } };
+    expect(newsOf(run.sleigh, run).coaled).toBe(25);
+    expect(newsOf(run.sleigh, newRun())).not.toHaveProperty('coaled');
+  });
+  it('newsOf: won over, the bonus with the fuel left', () => {
+    const run = { ...newRun(), sleigh: { ...newRun().sleigh, fuel: 19.2 }, bossNews: 'won' as const };
+    expect(newsOf(run.sleigh, run).boss).toEqual({ news: 'won', gifts: 0, needs: 0, bonus: 2200 });
+  });
+  it('newsOf: his news and gift count, only when there is news', () => {
+    const run = { ...newRun(), boss: { ...summon({ gifts: 7, spread: 4 }), gifts: 3 }, bossNews: 'gift' as const };
+    expect(newsOf(run.sleigh, run).boss).toEqual({ news: 'gift', gifts: 3, needs: 7 });
+    expect(newsOf(run.sleigh, { ...run, bossNews: null })).not.toHaveProperty('boss');
   });
 });
 

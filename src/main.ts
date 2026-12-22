@@ -2,14 +2,17 @@
 import { createCity } from './sim/city';
 import { SIM_HZ } from './sim/config';
 import { aim, stickAim, type Sleigh } from './sim/flight';
-import { GAME_KEYS, controlsFromKeys } from './sim/input';
+import { DEFAULT_SENSITIVITY, GAME_KEYS, controlsFromKeys, sensitivityAfter, sensitivityAfterKey } from './sim/input';
 import { predictLanding, type Cannon, type Landing, type Present } from './sim/presents';
 import { bestAfter, bestFrom, newRun, stepRun, type Run } from './sim/run';
 import { dropCanister, type Canister } from './sim/canister';
+import { giftInSight, summon, type Boss } from './sim/boss';
 import { helpersFor, levelFrom, rulesFor, type Level } from './sim/levels';
 import { createView, type ViewStats } from './render/view';
 import { feedHtml, newsOf, updateFeed, type FeedEntry } from './render/feed';
-import { bannerText, bestText, flightText, fuelText, keysText, scoreText } from './render/hud';
+import { bannerText, bestText, bossText, flightText, fuelText, keysText, scoreText, wonText } from './render/hud';
+import { drawHud } from './render/hudCanvas';
+import { hudLayout } from './render/hudLayout';
 import { blendPresents, blendSleigh } from './render/blend';
 import { load, save } from './storage';
 import { cuesOf, type Cue } from './render/sound';
@@ -32,16 +35,27 @@ const keysHud = $('#keys');
 const scoreHud = $('#score');
 const bestHud = $('#best');
 const fuelHud = $('#fuel');
+const bossHud = $('#boss');
 const feedList = $('#feed');
 const banner = $('#banner');
+const hudCanvas = $<HTMLCanvasElement>('#hudcanvas');
+const side = $('#side');
 const startButton = $<HTMLButtonElement>('#start');
 const levelsBox = $('#levels');
 const overBox = $('#over');
 const overScore = $('#over-score');
 const overBest = $('#over-best');
+const overBoss = $('#over-boss');
+const overHired = $('#over-hired');
+const overTitle = $('#over-title');
+const confetti = $('#confetti');
 const againButton = $<HTMLButtonElement>('#again');
 const newRunButton = $<HTMLButtonElement>('#newrun');
 const screen = $('#screen');
+// The screen's size for the HUD canvas, kept up to date here rather than read
+// each frame.
+let screenSize = { width: screen.clientWidth, height: screen.clientHeight };
+new ResizeObserver(() => { screenSize = { width: screen.clientWidth, height: screen.clientHeight }; }).observe(screen);
 
 const TICK = 1 / SIM_HZ;
 let run: Run = newRun(); // the sleigh, its presents and the score: all that a new run starts over
@@ -60,9 +74,10 @@ let stickX = 0; // cursor offset from the view centre, -1..1
 let stickY = 0;
 let lastMouseMove = -Infinity; // for the HUD's mouse-activity dot
 
-const SENS_KEY = 'sleigh-descent.sensitivity';
-let sensitivity = 1.5;
-sensitivity = Number(load(SENS_KEY)) || sensitivity;
+// Remembered per browser. Day 16: a new name, so a sensitivity stuck at an
+// end by the old wheel (every event 10%) starts over at the default once.
+const SENS_KEY = '6rof.sensitivity';
+let sensitivity = Number(load(SENS_KEY)) || DEFAULT_SENSITIVITY;
 
 // ---- sound ----
 // Short retro sounds (src/render/sound.ts), on to begin with; M mutes,
@@ -84,12 +99,15 @@ function play(cue: Cue) {
 const LEVEL_KEY = '6rof.level';
 let level: Level = levelFrom(params.get('level'), load(LEVEL_KEY));
 let marker: Landing | undefined; // where a present fired now would land (landing-marker helper)
+let bossInSight = false; // a present fired now would reach Karjupukki (the same helper)
 const levelButtons = [...document.querySelectorAll<HTMLButtonElement>('#levels button')];
 function showLevel() {
   for (const b of levelButtons) b.setAttribute('aria-pressed', String(b.dataset.level === level));
 }
 function updateMarker() {
-  marker = helpersFor(level).landingMarker ? predictLanding(run.sleigh, city, run.cannon.delivered) : undefined;
+  const helps = helpersFor(level).landingMarker;
+  marker = helps ? predictLanding(run.sleigh, city, run.cannon.delivered) : undefined;
+  bossInSight = helps && run.boss !== null && giftInSight(run.sleigh, run.boss, city, run.cannon.delivered);
 }
 // Another level starts a new run, so a score never mixes levels.
 for (const b of levelButtons) {
@@ -137,6 +155,7 @@ function start() {
   levelsBox.hidden = true;
   newRunButton.hidden = true;
   window.focus();
+  player?.unlock(); // here, in the click or key press: Safari plays no sound otherwise
   firstMouseMove = true; // the pointer lock starts afresh: its first event is untrusted too
   if (forcedMouse) return;
   try {
@@ -158,8 +177,22 @@ startButton.addEventListener('click', start);
 // ---- runs ----
 // A new run: everything in a Run starts over, and the view's own leftovers
 // (the feed, the blend between ticks) go too. Paused stays paused.
+// A win's confetti: pieces in the game's colours, falling at their own pace.
+function throwConfetti() {
+  const colours = ['#f2c14e', '#ff6a5a', '#8fd3a8', '#e8ecff', '#9fb4ff'];
+  confetti.replaceChildren(...Array.from({ length: 80 }, (_, i) => {
+    const piece = document.createElement('i');
+    piece.style.left = `${Math.random() * 100}%`;
+    piece.style.background = colours[i % colours.length]!;
+    piece.style.animationDuration = `${2.5 + Math.random() * 2.5}s`;
+    piece.style.animationDelay = `${Math.random() * 1.5}s`;
+    return piece;
+  }));
+}
+
 function newRunNow() {
   run = newRun();
+  confetti.replaceChildren();
   prev = run.sleigh;
   prevPresents = [];
   feed = [];
@@ -182,6 +215,13 @@ function endRun() {
   showBest();
   overScore.textContent = scoreText(run.cannon.score, 0);
   overBest.textContent = newBest ? 'NEW BEST!' : bestText(best);
+  const won = wonText(run.bossWon, run.record);
+  overTitle.textContent = won ? 'WHAT A NIGHT!' : 'DOWN IN THE SNOW';
+  overBoss.hidden = won === null;
+  overBoss.textContent = won?.won ?? '';
+  overHired.hidden = !won?.hired;
+  overHired.textContent = won?.hired ?? '';
+  if (won) throwConfetti();
   overBox.hidden = false;
   newRunButton.hidden = true;
   levelsBox.hidden = testMode;
@@ -205,6 +245,12 @@ window.addEventListener('keydown', (e) => {
     muted = !muted;
     save(SOUND_KEY, muted ? 'off' : 'on');
     return draw(1, 0); // the keys line shows it at once, even paused
+  }
+  const keyed = sensitivityAfterKey(sensitivity, e.key);
+  if (keyed !== undefined) {
+    sensitivity = keyed;
+    save(SENS_KEY, String(sensitivity));
+    return draw(1, 0);
   }
   if (!GAME_KEYS.has(e.code)) return;
   e.preventDefault();
@@ -241,7 +287,7 @@ screen.addEventListener('mouseleave', () => { stickX = stickY = 0; }); // stop t
 window.addEventListener('wheel', (e) => {
   if (!running) return;
   e.preventDefault();
-  sensitivity = Math.min(4, Math.max(0.3, sensitivity * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+  sensitivity = sensitivityAfter(sensitivity, e.deltaY, e.deltaMode);
   save(SENS_KEY, String(sensitivity));
 }, { passive: false });
 
@@ -254,7 +300,7 @@ function tick() {
   prev = run.sleigh;
   prevPresents = run.cannon.presents;
   if (mouseMode() === 'stick') run = { ...run, sleigh: stickAim(run.sleigh, stickX, stickY, TICK * sensitivity) };
-  run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM);
+  run = stepRun(run, controlsFromKeys(held), TICK, city, windNow() ?? CALM, rulesFor(level).boss);
   feed = updateFeed(feed, run.time, newsOf(prev, run));
   for (const cue of cuesOf({ sleigh: prev, presents: prevPresents }, run)) play(cue);
   updateMarker();
@@ -267,20 +313,50 @@ function drawFeed() {
   if (html !== shownFeed) feedList.innerHTML = shownFeed = html;
 }
 
+// Page text set only when it changes: visible text changing makes Firefox
+// recalculate the layout, and drop that frame's mouse movement.
+function setText(el: HTMLElement, text: string) {
+  if (el.textContent !== text) el.textContent = text;
+}
+function setHidden(el: HTMLElement, hidden: boolean) {
+  if (el.hidden !== hidden) el.hidden = hidden;
+}
+let feedTop = '';
+
+// The HUD: its text kept in #hudtext (hidden, for the tests), drawn on the HUD canvas.
+function drawHudNow(sleigh: Sleigh, cannon: Cannon) {
+  const mouse = { live: performance.now() - lastMouseMove < 150, mode: mouseMode(), sensitivity };
+  const lines = {
+    flight: flightText(sleigh, city),
+    score: scoreText(cannon.score, cannon.streak),
+    fuel: fuelText(sleigh.fuel),
+    best: best === null ? null : bestText(best),
+    boss: bossText(run.boss),
+    keys: keysText(held, mouse, muted),
+    banner: bannerText(sleigh),
+  };
+  setText(hud, lines.flight);
+  setText(scoreHud, lines.score);
+  setText(fuelHud, lines.fuel);
+  setHidden(bossHud, lines.boss === null);
+  setText(bossHud, lines.boss ?? '');
+  setText(keysHud, lines.keys);
+  setHidden(banner, lines.banner === null);
+  setText(banner, lines.banner ?? '');
+  const { width, height } = screenSize;
+  const layout = hudLayout(lines, width, height, innerWidth);
+  drawHud(hudCanvas, layout.ops, width, height, devicePixelRatio);
+  const top = `${layout.feedTop}px`;
+  if (top !== feedTop) side.style.top = feedTop = top;
+}
+
 function draw(t: number, dt: number) {
   const { sleigh, cannon } = run;
   const shown = { ...cannon, presents: blendPresents(prevPresents, cannon.presents, t), delivered: helpersFor(level).deliveredGlow ? cannon.delivered : [] };
-  view.render(blendSleigh(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), run.canister);
-  hud.textContent = flightText(sleigh, city);
-  scoreHud.textContent = scoreText(cannon.score, cannon.streak);
-  fuelHud.textContent = fuelText(sleigh.fuel);
+  view.render(blendSleigh(prev, sleigh, t), controlsFromKeys(held), dt, shown, marker, airOf(windNow() ?? CALM), run.canister, run.boss, bossInSight, run.coaled);
+  drawHudNow(sleigh, cannon);
   drawFeed();
-  const mouse = { live: performance.now() - lastMouseMove < 150, mode: mouseMode(), sensitivity };
-  keysHud.textContent = keysText(held, mouse, muted);
-  screen.classList.toggle('stick', running && mouseMode() === 'stick');
-  const crashed = bannerText(sleigh);
-  banner.hidden = crashed === null;
-  if (crashed !== null) banner.textContent = crashed;
+  screen.classList.toggle('stick', running && mouseMode() === 'stick'); // a change only when it flips
   screen.classList.toggle('crashed', sleigh.crashed);
 }
 
@@ -319,6 +395,9 @@ declare global {
       over(): boolean; // the engine stalled and the sleigh is down: the run ended
       canister(): Canister | null; // a fuel canister in the air (a copy)
       drop(): void; // ?test only: drop a canister now, as reaching ×3 would
+      summon(): void; // ?test only: announce Karjupukki now, as his fourth ×5 streak would
+      boss(): Boss | null; // Karjupukki, announced or here (a copy)
+      giftNow(): void; // ?test only: a present right at his sleigh (the rules make it a gift next tick)
       sounds(): Cue[]; // the sound cues played since the page loaded (none while muted)
     };
   }
@@ -340,6 +419,22 @@ window.__game = {
     feed = updateFeed(feed, run.time, { canister: 'drop' });
     play({ kind: 'drop' });
   },
+  summon() {
+    if (!testMode) throw new Error('summon() needs ?test in the URL');
+    if (run.boss || run.bossWon) return;
+    run = { ...run, boss: summon(rulesFor(level).boss), bossBack: null, bossNews: 'coming' };
+    feed = updateFeed(feed, run.time, newsOf(run.sleigh, run));
+    for (const cue of cuesOf({ sleigh: run.sleigh, presents: run.cannon.presents }, run)) play(cue);
+  },
+  giftNow() {
+    if (!testMode) throw new Error('giftNow() needs ?test in the URL');
+    const b = run.boss;
+    if (!b || b.arrivesIn > 0) return;
+    // A present right at his sleigh, falling under its parachute: the rules make it a gift next tick.
+    const p = { id: run.cannon.nextId, x: b.x, y: b.y + 1, z: b.z, vx: 0, vy: -4, vz: 0, age: 2, landed: false, restLeft: 0, autofire: false };
+    run = { ...run, cannon: { ...run.cannon, presents: [...run.cannon.presents, p], nextId: run.cannon.nextId + 1 } };
+  },
+  boss: () => (run.boss ? { ...run.boss, course: { ...run.boss.course }, coal: run.boss.coal.map((c) => ({ ...c })) } : null),
   sounds: () => played.map((c) => ({ ...c })),
   cannon: () => ({ ...run.cannon, presents: run.cannon.presents.map((p) => ({ ...p })), delivered: [...run.cannon.delivered] }),
   advance(ticks) {

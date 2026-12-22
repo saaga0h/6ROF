@@ -56,6 +56,7 @@ export interface Building {
   kind?: BuildingKind; // always set by the generator; optional for hand-made test buildings
   chimneys?: readonly Chimney[];
   base?: number; // the ground it stands on; roof at base + height (absent for flat test buildings)
+  depth?: number; // how far its walls go below its base (default 30: into the ground); 0 for something floating (Karjupukki)
   angle?: number; // turned about its centre (radians, like heading); its box and chimneys are in its own frame
   storeys?: number; // townhouses
   roof?: { rise: number; ridgeAlongX: boolean }; // pointed roof on top of the walls (townhouses)

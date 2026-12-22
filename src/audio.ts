@@ -2,24 +2,33 @@
 // recipe (src/render/sound.ts) is an oscillator (with an FM modulator for a
 // bell, an LFO for a vibrato) or filtered noise, faded in and out, into a bus
 // heard both dry and through one reverb (its echo made from decaying noise).
-// Browsers only allow sound after a click or a key press; the audio starts at
-// the first cue, which comes after one.
+// Browsers only allow sound after a click or a key press. Safari only if the
+// audio starts inside that click or key press itself (Day 16: it was silent),
+// so main.ts calls unlock() in the one that starts flying.
 import { REVERB, recipe, type Cue, type Voice } from './render/sound';
 
 export interface Player {
+  unlock(): void; // in a click or key press: switch the audio on (again, if suspended)
   play(cue: Cue): void;
 }
 
-export function createPlayer(): Player {
+export function createPlayer(makeContext: () => AudioContext = () => new AudioContext()): Player {
   let ctx: AudioContext | null = null;
   let mixer: Mixer | null = null;
+  const awake = () => {
+    ctx ??= makeContext();
+    if (ctx.state === 'suspended') void ctx.resume();
+    return ctx;
+  };
   return {
+    unlock() {
+      try { awake(); } catch { /* no audio here: play on silently */ }
+    },
     play(cue) {
       try {
-        ctx ??= new AudioContext();
-        mixer ??= createMixer(ctx);
-        if (ctx.state === 'suspended') void ctx.resume();
-        mixer.play(cue, ctx.currentTime);
+        const c = awake();
+        mixer ??= createMixer(c);
+        mixer.play(cue, c.currentTime);
       } catch { /* no audio here: play on silently */ }
     },
   };

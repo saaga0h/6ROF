@@ -12,11 +12,11 @@ This project is a series of planned tasks. So don't try to invent next steps.
 - `src/sim/` — the game rules. Pure TypeScript: no DOM, no three.js. `step(state, controls, seconds, city)` returns the next state.
 - `src/sim/config.ts` — every rule number (speeds, physics constants, city grid). Change tuning here.
 - `src/render/` — three.js view. Reads sim state, never changes it. Render-only math that needs testing lives in small pure functions (e.g. `camera.ts`).
-- `src/main.ts` — wiring only: keyboard + mouse → controls, fixed 60 Hz clock → `stepRun`, state → view + HUD. Anything worth testing goes in a pure module (`render/hud.ts`, `render/blend.ts`, `render/feed.ts`, `storage.ts`).
+- `src/main.ts` — wiring only: keyboard + mouse → controls, fixed 60 Hz clock → `stepRun`, state → view + HUD. Anything worth testing goes in a pure module (`render/hud.ts`, `render/hudLayout.ts`, `render/blend.ts`, `render/feed.ts`, `storage.ts`).
 - `src/bot/` — the bot: a player made of code, for tests and the balance report only (not shipped).
 - `tests/unit/` — rules and pure render math. `tests/e2e/` — the real page. `tests/balance/` — the balance report (checks nothing).
 
-**Words:** [GLOSSARY.md](GLOSSARY.md) — one name per game concept (sleigh, city, rooftop, chimney, present, delivery, score, level, wind, engine heat, fuel, fuel leak, fuel canister, run, tick, sound, bot, journey test). Read it before working; use those words in code, comments, tests, docs and when asking the user questions. If the user uses a different word, map it to the glossary term or ask. Add a new term there before using it.
+**Words:** [GLOSSARY.md](GLOSSARY.md) — one name per game concept (sleigh, city, rooftop, chimney, present, delivery, score, level, wind, engine heat, fuel, fuel leak, fuel canister, run, HUD, tick, sound, Karjupukki, bot, journey test). Read it before working; use those words in code, comments, tests, docs and when asking the user questions. If the user uses a different word, map it to the glossary term or ask. Add a new term there before using it.
 
 **Start here:** [ARCHITECTURE.md](ARCHITECTURE.md) — how a key press reaches the rules and the screen (diagrams), where to change sleigh movement, and the handover: how to open the game and run its tests.
 

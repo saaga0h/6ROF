@@ -76,6 +76,22 @@ export const POOLS = {
     'Drip, drip, drip from the sky 💧😮', 'A puddle of fuel on my car?! 🚗💧', 'Ouch, that crash sprang a leak 🔧😬',
     'Mind the fuel spill, everyone ⚠️⛽', 'Who ordered a fuel puddle? 🙋💧', 'My snowman smells like fuel now ⛄⛽',
   ],
+  // Karjupukki (Day 16): the chat spots the boar sleigh, cheers him being won over, waves him off.
+  boss: [
+    'Are those... BOARS? 🐗🐗🐗🐗', 'Karjupukki is in town! 🐗🎅', 'Get above him, Santa! ⬆️🎁',
+    'Four boars and a sleigh?! 😱🐗', 'Gift him till he smiles 🎁😊', 'Watch out for the coal! ⚫😬',
+    'Boss fight, chat!! 🎮🐗', 'Somebody give that man a present 🎁🐗', 'He looks grumpy. Presents fix that 🎁',
+  ],
+  bossWon: [
+    'He SMILED! 😄🐗', 'Karjupukki approves 👍🐗', 'Best present ever, apparently 🎁✨',
+    'The boars are dancing 🐗💃', 'That\'s a wrap, Santa! 🎬🎅', 'Santa won him over! 🎅🤝🐗',
+    'Even the coal guy is happy now ⚫😊', 'GG, Santa! 🎮🏆',
+  ],
+  bossLost: [
+    'He flew off grumbling 🐗💨', 'Maybe next year, Karjupukki 🎁😅', 'Bye bye, boars 👋🐗',
+    'Not enough presents for him 🙈', 'He took his coal with him ⚫💨', 'The boars were too fast 🐗💨',
+    'Next time, aim from above! ⬆️🎁', 'He will be back… someday 🐗🌙',
+  ],
 };
 
 // How many residents comment, by home size: [fewest, most] and where in its
@@ -115,6 +131,19 @@ export function leakComments(now: number): Comment[] {
   const names = [...HANDLES];
   const take = <T>(from: T[]) => from.splice(Math.floor(rand() * from.length), 1)[0]!;
   const count = 1 + Math.floor(rand() * 2);
+  return Array.from({ length: count }, (_, i) => ({ at: now + (TRICKLE * (i + 1 - rand())) / count, name: take(names), text: take(lines) }));
+}
+
+// Karjupukki's news in the chat (Day 16): two viewers when he's coming, two
+// when he's won over, one when he flew off; trickling in like engineComments.
+export type BossChat = 'coming' | 'won' | 'lost';
+const BOSS_POOLS: Record<BossChat, readonly string[]> = { coming: POOLS.boss, won: POOLS.bossWon, lost: POOLS.bossLost };
+export function bossComments(news: BossChat, now: number): Comment[] {
+  const rand = mulberry32(hash3(Math.round(now * 60), 0x686f6721, 0)); // 'hog!'
+  const lines = [...BOSS_POOLS[news]];
+  const names = [...HANDLES];
+  const take = <T>(from: T[]) => from.splice(Math.floor(rand() * from.length), 1)[0]!;
+  const count = news === 'lost' ? 1 : 2;
   return Array.from({ length: count }, (_, i) => ({ at: now + (TRICKLE * (i + 1 - rand())) / count, name: take(names), text: take(lines) }));
 }
 

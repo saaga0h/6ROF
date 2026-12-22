@@ -18,7 +18,7 @@ function solidsOf(b: Building): Solid[] {
   const frame: Frame = { angle: b.angle ?? 0, pivotX: (b.minX + b.maxX) / 2, pivotZ: (b.minZ + b.maxZ) / 2 };
   const base = b.base ?? 0;
   const out: Solid[] = [
-    { ...frame, shape: 'box', minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base - 30, top: base + b.height },
+    { ...frame, shape: 'box', minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base - (b.depth ?? 30), top: base + b.height },
     ...(b.chimneys ?? []).map((c): Solid => ({ ...frame, shape: 'box', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, bottom: c.base, top: c.top })),
   ];
   if (b.roof) out.push({ ...frame, shape: 'roof', minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base + b.height, rise: b.roof.rise, ridgeAlongX: b.roof.ridgeAlongX });

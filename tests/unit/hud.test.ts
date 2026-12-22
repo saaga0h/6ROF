@@ -9,8 +9,16 @@
 //   in a fixed order (▲ ▼ ◀ ▶ A D S ⇧ ⇧ ␣), "·" if none, then the mouse: a
 //   dot lit while it moves (● / ○), LOCK or STICK, and the sensitivity "×1.5".
 // - The banner: "CRASHED! 2.3" (stun left, 1 decimal) while crashed, else none.
+// - Karjupukki (Day 16): while he's coming, "KARJUPUKKI IN n" (seconds,
+//   rounded up); while he's here, "KARJUPUKKI g/n · t s" (gifts so far, the
+//   gifts it takes on this level, the seconds he has left, rounded up); else none. The end screen (round 2):
+//   "KARJUPUKKI WON OVER!" when the run won him over, else nothing; round 6:
+//   for a near-perfect win (no crash at all, at least 20 deliveries, at least
+//   95% of landed presents delivered) also "Congrats, you are hired! Your new
+//   address is Korvatunturi, 99999." (the line kept in IDEAS.md for this).
 import { describe, expect, it } from 'vitest';
-import { bannerText, bestText, flightText, fuelText, keysText, scoreText } from '../../src/render/hud';
+import { bannerText, bestText, bossText, flightText, fuelText, keysText, scoreText, wonText } from '../../src/render/hud';
+import { summon } from '../../src/sim/boss';
 import { EMPTY, at, cityWith } from './helpers';
 
 describe('score, best and fuel', () => {
@@ -71,5 +79,25 @@ describe('the banner', () => {
   it('CRASHED! with the stun left while crashed; none otherwise', () => {
     expect(bannerText(at({ crashed: true, stunLeft: 2.34 }))).toBe('CRASHED! 2.3');
     expect(bannerText(at({}))).toBe(null);
+  });
+});
+
+describe('Karjupukki', () => {
+  it('coming: the seconds until he arrives; here: gifts and the seconds he has left; else nothing', () => {
+    expect(bossText({ ...summon(), arrivesIn: 4.2 })).toBe('KARJUPUKKI IN 5');
+    expect(bossText({ ...summon(), arrivesIn: 0, age: 16.5, gifts: 2 })).toBe('KARJUPUKKI 2/5 · 44 s');
+    expect(bossText({ ...summon(), arrivesIn: 0, age: 0, gifts: 0 })).toBe('KARJUPUKKI 0/5 · 60 s');
+    expect(bossText({ ...summon({ gifts: 9, spread: 3 }), arrivesIn: 0, age: 30, gifts: 4 })).toBe('KARJUPUKKI 4/9 · 30 s');
+    expect(bossText(null)).toBe(null);
+  });
+  it('the end screen: a win line when the run won him over', () => {
+    const clean = { deliveries: 95, misses: 4, again: 1, crashes: 0 };
+    const HIRED = 'Congrats, you are hired! Your new address is Korvatunturi, 99999.';
+    expect(wonText(false, clean)).toBe(null);
+    expect(wonText(true, { ...clean, deliveries: 94, misses: 5 })).toEqual({ won: 'KARJUPUKKI WON OVER!', hired: null });
+    expect(wonText(true, clean), '95 of 100: near-perfect').toEqual({ won: 'KARJUPUKKI WON OVER!', hired: HIRED });
+    expect(wonText(true, { ...clean, crashes: 1 })!.hired, 'one crash').toBe(null);
+    expect(wonText(true, { deliveries: 19, misses: 0, again: 0, crashes: 0 })!.hired, 'under 20 deliveries').toBe(null);
+    expect(wonText(true, { deliveries: 20, misses: 0, again: 0, crashes: 0 })!.hired).toBe(HIRED);
   });
 });

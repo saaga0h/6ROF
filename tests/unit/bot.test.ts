@@ -18,6 +18,12 @@
 // - Easy and hard play by the same rules and the bot sees the same on both,
 //   so they come out the same.
 // - Same seed, same level: the same run.
+// - Karjupukki (Day 16): if he comes (BotRun.boss: 'won', 'lost', or
+//   'unfinished' when the run ended first; null: never came), it chases him
+//   and fires whenever a present would reach him (giftInSight, like a home).
+//   Whether he comes and how it goes is for the balance report: a bot that
+//   never misses holds ×5 nearly all run, and he needs four ×5 streaks. A lump
+//   of his coal hitting is counted apart (coalHits), not as one of its crashes.
 // A whole run takes ~12 s, so each level's is in its own file
 // (bot-easy/-hard/-oldschool.test.ts), and Vitest plays them side by side;
 // here only short runs.

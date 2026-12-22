@@ -7,6 +7,9 @@
 //   same helpers as hard until more helpers arrive.
 // Old school also has wind (a rule, not a helper: the user wants old school
 // to be harder than hard). See tests/unit/wind.test.ts.
+// Day 16, Karjupukki (tests/unit/boss.test.ts) is harder to win over level by
+// level: easy 5 gifts (his coal off by up to 4 m), hard 7 (4 m), old school 9
+// and a better aim (3 m).
 // The level comes from ?level= in the URL if valid, else the remembered
 // choice if valid, else hard.
 import { describe, expect, it } from 'vitest';
@@ -28,10 +31,10 @@ describe('what each level turns on', () => {
 });
 
 describe('the rules each level changes', () => {
-  it('wind only on old school', () => {
-    expect(rulesFor('easy')).toEqual({ wind: false });
-    expect(rulesFor('hard')).toEqual({ wind: false });
-    expect(rulesFor('oldschool')).toEqual({ wind: true });
+  it('wind only on old school; Karjupukki: 5, 7 and 9 gifts, his coal off by up to 4, 4 and 3 m', () => {
+    expect(rulesFor('easy')).toEqual({ wind: false, boss: { gifts: 5, spread: 4 } });
+    expect(rulesFor('hard')).toEqual({ wind: false, boss: { gifts: 7, spread: 4 } });
+    expect(rulesFor('oldschool')).toEqual({ wind: true, boss: { gifts: 9, spread: 3 } });
   });
 });
 

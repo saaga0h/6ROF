@@ -23,6 +23,8 @@ async function holdTicks(page: Page, keys: string[], ticks: number) {
 }
 
 const hud = (page: Page) => page.locator('#hud');
+// The CRASHED! banner's text; Day 16 draws it on the HUD canvas from this, shown
+// while it isn't hidden (tests/e2e/hud.spec.ts).
 const banner = (page: Page) => page.locator('#banner');
 
 test('loads without errors and actually draws a 3D scene', async ({ page }) => {
@@ -85,7 +87,7 @@ test('it keeps flying forward on its own', async ({ page }) => {
 test('turning into the buildings at street level crashes, then recovers', async ({ page }) => {
   await open(page);
   await holdTicks(page, ['ArrowDown'], 180); // drop to street level
-  await expect(banner(page)).toBeHidden();
+  await expect(banner(page)).toHaveAttribute('hidden');
 
   await page.keyboard.down('ArrowRight');
   let crashedAt = -1;
@@ -94,7 +96,7 @@ test('turning into the buildings at street level crashes, then recovers', async 
   }
   await page.keyboard.up('ArrowRight');
   expect(crashedAt, 'should hit a building within 5 s of turning').toBeGreaterThanOrEqual(0);
-  await expect(banner(page)).toBeVisible();
+  await expect(banner(page)).not.toHaveAttribute('hidden');
 
   // Stunned longer the faster you hit: wait out exactly the stun the game reports.
   const crashed = await page.evaluate(() => window.__game.state());
@@ -104,7 +106,7 @@ test('turning into the buildings at street level crashes, then recovers', async 
   expect(Math.hypot(after.x - crashed.x, after.z - crashed.z)).toBeLessThan(1); // recovered on the spot
   expect(after.speed).toBeGreaterThanOrEqual(12); // recovers at 12 m/s, already picking up speed
   expect(after.speed).toBeLessThan(12.5);
-  await expect(banner(page)).toBeHidden();
+  await expect(banner(page)).toHaveAttribute('hidden');
 });
 
 test('same seed + same keys = same flight (replays will work)', async ({ browser }) => {
@@ -161,12 +163,12 @@ test('pointer-locked mouse: the aim moves instantly, the nose follows', async ({
   await open(page, '&mouse=delta');
   await page.mouse.move(400, 300);
   const before = await page.evaluate(() => window.__game.advance(1)); // settle the first move
-  await page.mouse.move(500, 300); // 100 px right, default sensitivity ×1.5
+  await page.mouse.move(500, 300); // 100 px right, default sensitivity ×0.5 (Day 16; was ×1.5)
   const aimed = await page.evaluate(() => window.__game.state()); // no tick needed: applied on the event
-  expect(aimed.aimHeading - before.aimHeading).toBeCloseTo(-0.375, 2); // aim moved right
+  expect(aimed.aimHeading - before.aimHeading).toBeCloseTo(-0.125, 3); // aim moved right: 100 × 0.0025 × 0.5
   expect(aimed.heading).toBe(before.heading); // nose hasn't turned yet
   await page.mouse.move(500, 200); // 100 px up
-  expect((await page.evaluate(() => window.__game.state())).aimPitch).toBeCloseTo(0.375, 2);
+  expect((await page.evaluate(() => window.__game.state())).aimPitch).toBeCloseTo(0.125, 3);
   const settled = await page.evaluate(() => window.__game.advance(90));
   expect(settled.heading).toBeCloseTo(aimed.aimHeading, 2); // nose caught up
   await expect(page.locator('#keys')).toContainText('LOCK');
@@ -185,9 +187,9 @@ test('pointer-locked mouse: the first mouse event moves nothing, the next ones d
   const first = await page.evaluate(() => window.__game.state());
   expect(first.aimHeading).toBe(0);
   expect(first.aimPitch).toBe(0);
-  await move(500, 300, 100, 0); // a real 100 px move right, default sensitivity ×1.5
+  await move(500, 300, 100, 0); // a real 100 px move right, default sensitivity ×0.5
   const next = await page.evaluate(() => window.__game.state());
-  expect(next.aimHeading).toBeCloseTo(-0.375, 2);
+  expect(next.aimHeading).toBeCloseTo(-0.125, 3);
 });
 
 // Day 15 (found by the journey test on CI): FLY AGAIN takes the pointer lock
@@ -207,8 +209,46 @@ test('pointer-locked mouse: after FLY AGAIN, the first mouse event moves nothing
   await move(640, 465, 640, 465); // the lock comes back: a bogus jump from the origin
   const fresh = await page.evaluate(() => window.__game.state());
   expect([fresh.aimHeading, fresh.aimPitch]).toEqual([0, 0]);
-  await move(740, 465, 100, 0); // a real 100 px move right, ×1.5
-  expect((await page.evaluate(() => window.__game.state())).aimHeading).toBeCloseTo(-0.375, 2);
+  await move(740, 465, 100, 0); // a real 100 px move right, ×0.5
+  expect((await page.evaluate(() => window.__game.state())).aimHeading).toBeCloseTo(-0.125, 3);
+});
+
+// Day 16: a trackpad's two-finger scroll is dozens of small wheel events; the
+// sensitivity changes by the distance scrolled (tests/unit/sensitivity.test.ts),
+// so a swipe is gradual. It was stuck at ×4 or ×0.3 in some browsers, so the
+// remembered one starts over once (kept under a new name), at the new default
+// ×0.5 (the user: ×0.4–0.6 is right on a trackpad).
+test('the wheel: a trackpad swipe changes the sensitivity gradually; the old remembered one starts over at ×0.5', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sleigh-descent.sensitivity', '4'));
+  await open(page);
+  await page.evaluate(() => window.__game.advance(1));
+  await expect(page.locator('#keys')).toContainText('×0.5');
+  for (let i = 0; i < 60; i++) await page.mouse.wheel(0, -5); // 300 px up: three notches, ×0.5 × 1.1³ ≈ ×0.67
+  await page.evaluate(() => window.__game.advance(1));
+  await expect(page.locator('#keys')).toContainText('×0.7');
+  await page.reload();
+  await page.waitForFunction(() => window.__game !== undefined);
+  await page.evaluate(() => window.__game.advance(1));
+  await expect(page.locator('#keys'), 'remembered').toContainText('×0.7');
+});
+
+// Day 16: the - and + keys set the sensitivity too, for when the wheel feels
+// odd or scrolls by accident: one notch (10%) a press, by the character typed
+// (Equal is = here, US layout: + unshifted). They work paused too, like M, and
+// the help line names them.
+test('the - and + keys: one notch a press, remembered, and named in the help line', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#help')).toContainText('- + or wheel sensitivity');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Equal'); // ×0.5 × 1.1³ ≈ ×0.67
+  await page.evaluate(() => window.__game.advance(1));
+  await expect(page.locator('#keys')).toContainText('×0.7');
+  await page.keyboard.press('Minus'); // back one notch: ×0.5 × 1.1² ≈ ×0.61
+  await page.evaluate(() => window.__game.advance(1));
+  await expect(page.locator('#keys')).toContainText('×0.6');
+  await page.reload();
+  await page.waitForFunction(() => window.__game !== undefined);
+  await page.evaluate(() => window.__game.advance(1));
+  await expect(page.locator('#keys'), 'remembered').toContainText('×0.6');
 });
 
 test('joystick mouse (no pointer lock): cursor right of centre keeps turning right', async ({ page }) => {
@@ -218,9 +258,9 @@ test('joystick mouse (no pointer lock): cursor right of centre keeps turning rig
   const cy = box.y + box.height / 2;
   await page.mouse.move(box.x + box.width / 2, cy); // centre: no turn
   expect((await page.evaluate(() => window.__game.advance(30))).heading).toBe(0);
-  await page.mouse.move(box.x + box.width - 1, cy); // right edge: aim runs right as far as it may
-  const s = await page.evaluate(() => window.__game.advance(30));
-  expect(s.aimHeading - s.heading).toBeLessThan(-0.9); // aim ~1 rad ahead (the nose moved a bit this tick)
+  await page.mouse.move(box.x + box.width - 1, cy); // right edge: aim runs right as far as it may (×0.5: 1.2 rad/s)
+  const s = await page.evaluate(() => window.__game.advance(60));
+  expect(s.aimHeading - s.heading).toBeLessThan(-0.1); // the aim right of the nose (×0.5: the nose keeps close behind it)
   expect(s.heading).toBeLessThan(-0.2); // nose turning right
   await expect(page.locator('#keys')).toContainText('STICK');
   await page.mouse.move(box.x + box.width / 2, box.y - 20); // leave the game: the aim stops moving
@@ -241,7 +281,7 @@ test('all keys at once plus the mouse: every input still counts', async ({ page 
   await expect(hud(page)).toContainText('SPD 032'); // boosting
   for (const k of ['KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft']) await page.keyboard.up(k);
   expect(s.heading).toBeGreaterThan(0.2); // ◀ turning left
-  expect(s.aimPitch).toBeCloseTo(0.1875, 3); // 50 px × 0.0025 × 1.5
+  expect(s.aimPitch).toBeCloseTo(0.0625, 3); // 50 px × 0.0025 × 0.5
   expect(s.y).toBeGreaterThan(32.2); // lift + nose up
   expect(s.x).toBeGreaterThan(0); // D slid right
 });
@@ -279,10 +319,10 @@ test('while crashed you can still aim, and you recover facing away from the wall
 
   await page.mouse.move(400, 300);
   const before = await page.evaluate(() => window.__game.state());
-  await page.mouse.move(300, 300); // 100 px left while crashed: +0.375 rad
+  await page.mouse.move(300, 300); // 100 px left while crashed: +0.125 rad
   const aimed = await page.evaluate(() => window.__game.state());
   expect(aimed.crashed).toBe(true);
-  expect(aimed.aimHeading - before.aimHeading).toBeCloseTo(0.375, 2);
+  expect(aimed.aimHeading - before.aimHeading).toBeCloseTo(0.125, 3);
 
   const after = await holdTicks(page, [], Math.ceil(aimed.stunLeft * 60) + 1);
   expect(after.crashed).toBe(false);

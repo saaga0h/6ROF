@@ -1,7 +1,7 @@
 // The view draws exactly what the sim generated: one box per building and
 // one per chimney, in the right place, coloured by building kind.
 import { describe, expect, it } from 'vitest';
-import { DELIVERED_COLOUR, cityBoxes } from '../../src/render/cityBoxes';
+import { COALED_COLOUR, DELIVERED_COLOUR, cityBoxes } from '../../src/render/cityBoxes';
 import { createCity, districtOf, type Building, type Chimney } from '../../src/sim/city';
 import { homeKey } from '../../src/sim/presents';
 
@@ -132,6 +132,17 @@ describe('delivered homes', () => {
       expect(boxes[i]!.lit ?? false, `building ${i}`).toBe(lit);
       if (lit) expect(boxes[i]!.colour).toBe(DELIVERED_COLOUR);
       else expect(boxes[i]!.colour).not.toBe(DELIVERED_COLOUR);
+    });
+  });
+  // Day 16, round 4: a home Karjupukki coaled is sooty until it's reclaimed.
+  it('coaled homes: sooty (the coal colour), not lit', () => {
+    const coaled = new Set([homeKey(homes[1]!)]);
+    const boxes = cityBoxes(city, 0, 0, 5, new Set([homeKey(homes[0]!)]), coaled).buildings;
+    sim.forEach((b, i) => {
+      const sooty = coaled.has(homeKey(b));
+      expect(boxes[i]!.coaled ?? false, `building ${i}`).toBe(sooty);
+      if (sooty) expect([boxes[i]!.colour, boxes[i]!.lit ?? false]).toEqual([COALED_COLOUR, false]);
+      else expect(boxes[i]!.colour).not.toBe(COALED_COLOUR);
     });
   });
 });

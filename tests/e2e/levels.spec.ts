@@ -5,6 +5,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function open(page: Page, query: string) {
+  // The mouse moves below were measured at ×1.5 (the default until Day 16's ×0.5).
+  await page.addInitScript(() => localStorage.setItem('6rof.sensitivity', '1.5'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

@@ -79,15 +79,15 @@ test('losing focus pauses too (another window)', async ({ page }) => {
   await page.keyboard.up('ArrowUp');
 });
 
-// Day 11: the start screen (and the pause screen) says how to keep flying:
-// keep the engine warm, keep the deliveries flowing for more fuel. Gone while
-// you fly.
+// Day 11: the start screen (and the pause screen) says how to keep flying.
+// Day 16, the user's words, lightly polished: keep the engine warm, the streaks
+// coming and the gifts delivered, and watch out for Karjupukki. Gone while you fly.
 test('the start screen tells how to keep flying; gone while flying, back on pause', async ({ page }) => {
   const errors = await open(page);
   const tip = page.locator('#tip');
   await expect(tip).toBeVisible();
-  await expect(tip).toContainText('KEEP THE ENGINE WARM');
-  await expect(tip).toContainText('KEEP THE DELIVERIES FLOWING FOR MORE FUEL');
+  await expect(tip).toContainText('KEEP THE ENGINE WARM, THE STREAKS COMING AND THE GIFTS DELIVERED');
+  await expect(tip).toContainText("AND WATCH OUT FOR KARJUPUKKI: HE'S LURKING OUT THERE, WAITING");
   await flyHoldingUp(page);
   await expect(tip).toBeHidden();
   await setHidden(page, true);

@@ -14,7 +14,7 @@ export function playsWell(r: BotRun) {
   expect(r.score).toBeGreaterThan(0);
   expect(r.drops, 'a streak of 3 drops a canister').toBeGreaterThanOrEqual(1);
   expect(r.catches, 'and it goes for it').toBeGreaterThanOrEqual(1);
-  expect(r.crashes).toBeLessThanOrEqual(2);
+  expect(r.crashes, 'its own crashes (coal apart)').toBeLessThanOrEqual(2);
 }
 
 // A run ends (the engine stalled, the sleigh down) or hits the limit, and says which.

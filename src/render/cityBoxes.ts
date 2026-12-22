@@ -16,6 +16,7 @@ export interface DrawBox {
   kind?: BuildingKind;
   colour: number;
   lit?: boolean; // a delivered home: drawn in DELIVERED_COLOUR
+  coaled?: boolean; // a home Karjupukki coaled: drawn in COALED_COLOUR, until reclaimed
   home?: string; // a building's homeKey (not chimneys)
   angle?: number; // turned about (pivotX, pivotZ)
   pivotX?: number;
@@ -46,10 +47,11 @@ const FAMILY: Record<BuildingKind, number[]> = {
 export const CHIMNEY_COLOUR = 0x8a3b2e; // brick
 export const ROOF_COLOURS = [0x4a3236, 0x3e3a44, 0x553a30]; // dark tile and slate
 export const DELIVERED_COLOUR = 0xffc35a; // warm window glow: this home got its present
+export const COALED_COLOUR = 0x2c2a30; // soot: Karjupukki coaled it
 export const VIEW_CELLS = 5; // the view draws blocks this many cells around the sleigh
 
 export function cityBoxes(
-  city: City, cx: number, cz: number, radius: number, delivered: ReadonlySet<string> = new Set(),
+  city: City, cx: number, cz: number, radius: number, delivered: ReadonlySet<string> = new Set(), coaled: ReadonlySet<string> = new Set(),
 ): { buildings: DrawBox[]; chimneys: DrawBox[]; roofs: DrawRoof[] } {
   const buildings: DrawBox[] = [];
   const chimneys: DrawBox[] = [];
@@ -64,7 +66,9 @@ export function cityBoxes(
         const turn = { angle: b.angle ?? 0, pivotX: (b.minX + b.maxX) / 2, pivotZ: (b.minZ + b.maxZ) / 2 };
         buildings.push({
           minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, bottom: base, top: base + b.height,
-          ...(delivered.has(homeKey(b)) ? { lit: true, colour: DELIVERED_COLOUR } : { colour: family[Math.floor(b.shade * family.length) % family.length]! }),
+          ...(delivered.has(homeKey(b)) ? { lit: true, colour: DELIVERED_COLOUR }
+            : coaled.has(homeKey(b)) ? { coaled: true, colour: COALED_COLOUR }
+            : { colour: family[Math.floor(b.shade * family.length) % family.length]! }),
           kind, home: homeKey(b), ...turn,
         });
         for (const c of b.chimneys ?? []) {

@@ -8,7 +8,16 @@
   instructions say: *"Watch out for the snow, it's heavy — angular momentum
   and speed are your friends."*
 - **Hidden level win** — the message: *"Congrats, you are hired! Your new
-  address is Korvatunturi, 99999."*
+  address is Korvatunturi, 99999."* Used since Day 16 for a near-perfect win
+  over Karjupukki (no crash, 20+ deliveries, 95% of landed presents
+  delivered); a hidden level of its own is still an idea.
+- **Loophole, kept on purpose (Day 16):** a fuel canister drops each time the
+  streak climbs back to ×3, so breaking a streak and rebuilding it pays. With
+  Karjupukki around (his coal crashes you, chasing him lets the streak wear
+  down), a run gets more canisters and lasts longer. The user wants it kept:
+  finding loopholes is part of the fun. Don't "fix" it unless asked; the
+  options if it's ever wanted are halving canisters, none during his fight,
+  or a cooldown between drops.
 
 ## Gameplay
 - **Scoring:** accuracy and time per delivery. Ranks from Junior Santa up to

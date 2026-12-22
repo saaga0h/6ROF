@@ -14,15 +14,12 @@ async function open(page: Page) {
 const advance = (page: Page, ticks: number) => page.evaluate((n) => window.__game.advance(n), ticks);
 const score = (page: Page) => page.evaluate(() => window.__game.cannon().score);
 
-test('the score shows top right from the start: SCORE 0', async ({ page }) => {
+// Day 16: drawn on the HUD canvas, gold top right (where: tests/e2e/hud.spec.ts);
+// #score is its text, for screen readers.
+test('the score from the start: SCORE 0', async ({ page }) => {
   const errors = await open(page);
   await advance(page, 1);
-  const hud = page.locator('#score');
-  await expect(hud).toHaveText('SCORE 0');
-  const box = (await hud.boundingBox())!;
-  const view = page.viewportSize()!;
-  expect(box.x, 'right half').toBeGreaterThan(view.width / 2);
-  expect(box.y, 'top tenth').toBeLessThan(view.height / 10);
+  await expect(page.locator('#score')).toHaveText('SCORE 0');
   expect(errors).toEqual([]);
 });
 

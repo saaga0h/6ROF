@@ -16,8 +16,8 @@ const HOME_IN_SIGHT = 0xf2c14e; // gold, like the aim ring; its glow pulses (hom
 
 export interface BuildingsView {
   object: THREE.Object3D;
-  // Around block (cx, cz), delivered homes lit. Returns the chimneys drawn.
-  rebuild(cx: number, cz: number, delivered: readonly string[]): readonly DrawBox[];
+  // Around block (cx, cz), delivered homes lit, coaled ones sooty. Returns the chimneys drawn.
+  rebuild(cx: number, cz: number, delivered: readonly string[], coaled?: readonly string[]): readonly DrawBox[];
   // The home in sight (a homeKey; none: nothing glows); dt moves its pulse on.
   showHome(home: string | undefined, dt: number): void;
   counts(): { buildings: number; lit: number; chimneys: number; roofs: number };
@@ -68,7 +68,7 @@ export function createBuildings(city: City): BuildingsView {
     return m.premultiply(turn).premultiply(shift);
   }
 
-  function rebuild(cx: number, cz: number, delivered: readonly string[]) {
+  function rebuild(cx: number, cz: number, delivered: readonly string[], coaled: readonly string[] = []) {
     const lines: number[] = [];
     const colour = new THREE.Color();
     const place = <T extends DrawBox | DrawRoof>(mesh: THREE.InstancedMesh, all: T[], edges: THREE.BufferAttribute, quarterTurn: (b: T) => boolean) => {
@@ -90,7 +90,7 @@ export function createBuildings(city: City): BuildingsView {
       mesh.computeBoundingSphere();
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     };
-    const drawn = cityBoxes(city, cx, cz, VIEW_CELLS, new Set(delivered));
+    const drawn = cityBoxes(city, cx, cz, VIEW_CELLS, new Set(delivered), new Set(coaled));
     drawnBuildings = drawn.buildings;
     if (glowing) placeGlow(glowing.home); // the city moved under it
     place(buildings, drawn.buildings.filter((b) => !b.lit), boxEdges, () => false);
